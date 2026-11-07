@@ -1,7 +1,11 @@
 name: Release
 
 # A release is a tag like v0.1.0. The tag must match the version in every place the package states it.
+# Gates, in order: the full CI workflow (ci.yml, reused below) must pass on the tagged commit; the tag's
+# commit must be reachable from main; the build and smoke tests must pass on every wheel. Only then can
+# the publish and GitHub release jobs run.
 # Manual runs (workflow_dispatch) build and test the wheels but never publish or create a release.
+# Verified only on GitHub: the reusable CI call, the main-ancestor check, and the environment approvals below.
 on:
   push:
     tags: ["v*.*.*"]
@@ -16,19 +20,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Compare pyproject, __init__, Cargo and the tag
+        with:
+          fetch-depth: 0
+      - name: Compare pyproject, __init__, both Cargo.toml files and the tag
         run: |
           pkg=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           init=$(grep -m1 '^__version__ = ' python/zenar/__init__.py | cut -d'"' -f2)
           cargo=$(grep -m1 '^version' crates/zenar-python/Cargo.toml | cut -d'"' -f2)
-          echo "pyproject=$pkg __init__=$init cargo=$cargo"
+          core=$(grep -m1 '^version' crates/zenar-core/Cargo.toml | cut -d'"' -f2)
+          echo "pyproject=$pkg __init__=$init zenar-python=$cargo zenar-core=$core"
           test "$pkg" = "$init"
           test "$pkg" = "$cargo"
+          test "$pkg" = "$core"
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then test "v$pkg" = "$GITHUB_REF_NAME"; fi
+      - name: Tagged commit must be on main
+        if: github.ref_type == 'tag'
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+  # The same jobs as a pull request or a push to main, run on the tagged commit.
+  ci:
+    name: CI on the tagged commit
+    uses: ./.github/workflows/ci.yml
 
   build:
     name: Build (${{ matrix.target }} on ${{ matrix.os }})
-    needs: version
+    needs: [version, ci]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -56,7 +74,7 @@ jobs:
 
   sdist:
     name: Source distribution
-    needs: version
+    needs: [version, ci]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -70,12 +88,18 @@ jobs:
           path: dist/*.tar.gz
 
   smoke:
-    name: Smoke test (${{ matrix.os }})
+    name: Smoke test (${{ matrix.runner }})
     needs: build
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-14, windows-latest]
+        include:
+          - { runner: ubuntu-latest, pattern: "wheels-ubuntu-latest-*" }
+          - { runner: macos-14, pattern: "wheels-macos-14-*" }
+          # The x86_64 wheel is built on macos-14 but was never run before this job ran it on an Intel runner.
+          - { runner: macos-15-intel, pattern: "wheels-macos-14-x86_64" }
+          - { runner: windows-latest, pattern: "wheels-windows-latest-*" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -83,10 +107,10 @@ jobs:
           python-version: "3.12"
       - uses: actions/download-artifact@v8
         with:
-          pattern: wheels-${{ matrix.os }}-*
+          pattern: ${{ matrix.pattern }}
           merge-multiple: true
           path: dist
-      - run: pip install --find-links dist zenar pytest numpy
+      - run: pip install --find-links dist zenar pytest numpy jsonschema
       - run: pytest -q tests
 
   publish:
@@ -94,7 +118,7 @@ jobs:
     # Publishing is off until the repository variable PYPI_PUBLISH is set to true. A tag also needs
     # a reviewer to approve the pypi environment.
     if: startsWith(github.ref, 'refs/tags/v') && vars.PYPI_PUBLISH == 'true'
-    needs: [smoke, sdist]
+    needs: [ci, smoke, sdist]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -114,8 +138,11 @@ jobs:
   github-release:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [smoke, sdist]
+    needs: [ci, smoke, sdist]
     runs-on: ubuntu-latest
+    # Attach a required reviewer to this environment in the repository settings to approve each release.
+    # Without that setting, a tag push publishes the GitHub release without a manual step.
+    environment: github-release
     permissions:
       contents: write
     steps:
