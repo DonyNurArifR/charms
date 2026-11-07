@@ -193,15 +193,38 @@ compaction it replaced). Peak heap during a build rises, because the old and new
 
 ## Persistence and recovery
 
-On open, each collection is checked before it is used. The check compares each file with the lengths the catalog recorded
-as durable. The current behaviour is:
+Open works in two phases. First every collection is checked, read-only. Only when every check passes does open settle an
+unfinished compaction and repair an incomplete tail. A refused open therefore changes no existing file. It may create the
+`LOCK` file and missing `vectors/` and `docs/` directories.
 
-- A file shorter than its last sync is refused with `RecoveryError`, and the file is not changed.
-- A document log record whose vector is missing, or a vector whose document is missing, is reconciled: the orphan is
-  removed and the removal is persisted. The count is returned in `recovery_report()`. This is the behaviour the V1 change
-  replaces; see the open item in V1_PROGRESS.md. Until that change lands, a corrupted id inside a committed unit can be
-  removed silently on open.
-- Duplicate ids in a vector file are refused with `PersistenceError`.
+The check compares each file with the lengths the catalog recorded as durable:
+
+- A file that is shorter than its last sync, or whose contents do not match the recorded lengths, is refused with
+  `RecoveryError`. The message names the collection, the file and the counts.
+- A vector that is not in the committed region of the log, after an interrupted write, is part of an incomplete tail. Open
+  removes it and reports the count in `recovery_report()`.
+- An uncommitted record at the end of the log (a torn tail, or an add that was not yet committed) is truncated, as after any
+  crash. Nothing committed is lost.
+- A document that is committed but has no vector, or a delete whose tombstone is missing, is damage to committed data. Open
+  refuses it. It never removes committed documents silently.
+- Duplicate ids in the log are refused with `RecoveryError`.
+- `rebuild(name)` refuses any mismatch. It does not repair.
+
+Explicit repair is a separate call (`repair_collection`, in the Rust core only; the Python binding does not expose it yet).
+Before it removes anything, it writes a quarantine directory: a copy of every document and vector it will remove, with a
+manifest, both synced to disk. A repair that is interrupted can be run again. The second run removes only what is still
+present, and the quarantine keeps every removed item. Open never repairs committed damage on its own.
+
+Known limits, which are not closed by the current change:
+
+- **Swapped ids are not detected.** The index does not record which document a vector belongs to, and the log holds no
+  vectors. If two ids are exchanged inside a valid committed unit, open succeeds and the wrong vector is served. Detecting
+  this needs a per-document digest stored in the format. That is a format change, and it is an open owner decision (see
+  V1_PROGRESS.md).
+- A crash between a delete's index sync and its tombstone now refuses to open until repair. Before the change it finished
+  the delete on reopen.
+- The quarantine keeps the quantized index, not the original floats. Zenar does not store float vectors, so a repaired
+  vector can only be restored by adding it again from source data.
 
 The rules for what each crash state leaves behind are in STORAGE.md, "What a failure leaves behind" and "Reconciliation
 on open".
