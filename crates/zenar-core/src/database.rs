@@ -8,6 +8,7 @@ use crate::collection::{Collection, RecoveryReport};
 use crate::docstore::{DocStore, io_err, sync_parent};
 use crate::error::ZenarError;
 use crate::names::validate_collection_name;
+use crate::recovery;
 use crate::storage::{VectorStore, validate_dimension};
 
 /// Bit widths TurboVec supports (spec section 88).
@@ -73,40 +74,33 @@ impl VectorDB {
         let catalog = Arc::new(Catalog::open(&root.join("catalog.json"))?);
         let durable = sync == MetadataSync::Full;
 
+        // Phase one checks every collection without writing. A refused open therefore leaves every file as
+        // it was, including the files of collections that passed.
+        let mut planned = Vec::new();
+        for name in catalog.names()? {
+            planned.push(plan_collection(&root, &catalog, &name)?);
+        }
+
+        // Phase two runs once every collection has passed. Only now are interrupted compactions settled,
+        // torn tails removed, and the tails of interrupted writes repaired.
+        catalog.clear_stale_temp();
         let mut collections = HashMap::new();
         let mut recovery = RecoveryReport::default();
-        for name in catalog.names()? {
-            let entry = catalog
-                .get(&name)?
-                .ok_or_else(|| ZenarError::RecoveryError(format!("{name} vanished")))?;
-            let entry = settle_compaction(&catalog, &root, &name, entry)?;
-            let schema = entry.schema()?;
-            let docs = open_or_create_docs(&root, &name, schema, entry.durable_log_len)?;
-            let index_path = index_path(&root, &name);
-            let store = if index_path.exists() {
-                VectorStore::load(&index_path, entry.dimension)?
+        for plan in planned {
+            let name = plan.name.clone();
+            settle_apply(&root, &catalog, &name, plan.settled)?;
+            let docs = if plan.docs_missing {
+                DocStore::create(&docs_path(&root, &name), plan.schema.clone())?
             } else {
-                match entry.dimension {
-                    Some(dim) => VectorStore::new(dim, entry.bit_width)?,
-                    None => VectorStore::new_lazy(entry.bit_width)?,
-                }
+                let mut docs = plan.docs;
+                docs.truncate_torn_tail()?;
+                docs
             };
-            if docs.log_len() < entry.durable_log_len || store.len() < entry.durable_vectors {
-                return Err(ZenarError::RecoveryError(format!(
-                    "collection {name:?}: the document log or the vector index is shorter than at its \
-                     last sync (log {} of {} bytes, vectors {} of {}); a file was truncated or removed \
-                     outside Zenar",
-                    docs.log_len(),
-                    entry.durable_log_len,
-                    store.len(),
-                    entry.durable_vectors,
-                )));
-            }
             let collection = Arc::new(Collection::new(
                 &name,
-                index_path,
+                plan.index_path,
                 Arc::clone(&catalog),
-                store,
+                plan.store,
                 docs,
                 durable,
             ));
@@ -269,17 +263,15 @@ impl VectorDB {
 /// - the old length: the rename did not happen, or was undone. The recorded length goes back to the old
 ///   length, and the pending record is cleared.
 /// - any other length, or no log: the log was changed outside Zenar. Opening refuses.
-fn settle_compaction(
-    catalog: &Catalog,
+pub(crate) fn settle_plan(
     root: &Path,
     name: &str,
-    entry: Entry,
-) -> Result<Entry, ZenarError> {
-    let log = docs_path(root, name);
-    let _ = fs::remove_file(log.with_extension("log.compact"));
+    entry: &Entry,
+) -> Result<Option<u64>, ZenarError> {
     let Some(old_len) = entry.compaction_pending else {
-        return Ok(entry);
+        return Ok(None);
     };
+    let log = docs_path(root, name);
     let file_len = fs::metadata(&log)
         .map_err(|_| {
             ZenarError::RecoveryError(format!(
@@ -299,40 +291,108 @@ fn settle_compaction(
             entry.durable_log_len
         )));
     };
-    catalog.update(name, |e| {
-        e.durable_log_len = settled;
-        e.compaction_pending = None;
-    })?;
-    catalog
-        .get(name)?
-        .ok_or_else(|| ZenarError::RecoveryError(format!("{name} vanished")))
+    Ok(Some(settled))
 }
 
-/// Opens a collection's document log. Creates an empty one if it is missing and nothing was synced to it.
+/// Applies what `settle_plan` decided, and removes the temporary compacted log, which is never the log.
+pub(crate) fn settle_apply(
+    root: &Path,
+    catalog: &Catalog,
+    name: &str,
+    settled: Option<u64>,
+) -> Result<(), ZenarError> {
+    let _ = fs::remove_file(docs_path(root, name).with_extension("log.compact"));
+    if let Some(len) = settled {
+        catalog.update(name, |e| {
+            e.durable_log_len = len;
+            e.compaction_pending = None;
+        })?;
+    }
+    Ok(())
+}
+
+/// A collection that passed the open checks, with what its open still has to do.
+struct Planned {
+    name: String,
+    schema: Vec<(String, crate::value::FieldKind)>,
+    /// The interrupted compaction's settled log length, if one was pending. See `settle_plan`.
+    settled: Option<u64>,
+    /// Replayed, not yet truncated. Ignored when `docs_missing`.
+    docs: DocStore,
+    /// The log file is absent and nothing was synced to it, so it is created on open.
+    docs_missing: bool,
+    store: VectorStore,
+    index_path: PathBuf,
+}
+
+/// Checks one collection without writing anything. Refusals are returned here, before any file changes.
 ///
 /// A log that is missing while the catalog says it held synced bytes is refused, not recreated:
 /// recreating it would hide the loss.
-fn open_or_create_docs(
-    root: &Path,
-    name: &str,
-    schema: Vec<(String, crate::value::FieldKind)>,
-    durable_len: u64,
-) -> Result<DocStore, ZenarError> {
+fn plan_collection(root: &Path, catalog: &Catalog, name: &str) -> Result<Planned, ZenarError> {
+    let entry = catalog
+        .get(name)?
+        .ok_or_else(|| ZenarError::RecoveryError(format!("{name} vanished")))?;
+    let settled = settle_plan(root, name, &entry)?;
+    let durable_log_len = settled.unwrap_or(entry.durable_log_len);
+    let schema = entry.schema()?;
     let path = docs_path(root, name);
-    if path.exists() {
-        DocStore::open_checked(&path, schema, durable_len)
-    } else if durable_len > 0 {
-        Err(ZenarError::RecoveryError(format!(
-            "collection {name:?}: the document log is missing; it held {durable_len} bytes at its \
-             last sync. A file was removed outside Zenar"
-        )))
+    let docs_missing = !path.exists();
+    let docs = if docs_missing {
+        if durable_log_len > 0 {
+            return Err(ZenarError::RecoveryError(format!(
+                "collection {name:?}: the document log is missing; it held {durable_log_len} bytes at its \
+                 last sync. A file was removed outside Zenar"
+            )));
+        }
+        DocStore::absent(&path, schema.clone())
     } else {
-        DocStore::create(&path, schema)
+        DocStore::open_unchecked(&path, schema.clone(), durable_log_len)?
+    };
+    let index_path = index_path(root, name);
+    let store = if index_path.exists() {
+        VectorStore::load(&index_path, entry.dimension)?
+    } else {
+        match entry.dimension {
+            Some(dim) => VectorStore::new(dim, entry.bit_width)?,
+            None => VectorStore::new_lazy(entry.bit_width)?,
+        }
+    };
+    if docs.log_len() < durable_log_len || store.len() < entry.durable_vectors {
+        return Err(ZenarError::RecoveryError(format!(
+            "collection {name:?}: the document log or the vector index is shorter than at its \
+             last sync (log {} of {} bytes, vectors {} of {}); a file was truncated or removed \
+             outside Zenar",
+            docs.log_len(),
+            durable_log_len,
+            store.len(),
+            entry.durable_vectors,
+        )));
     }
+    let ids: std::collections::HashSet<u64> = store.ids().collect();
+    let mismatch = recovery::classify(
+        &docs,
+        &ids,
+        store.len(),
+        entry.durable_vectors,
+        durable_log_len,
+    );
+    if let Some(refusal) = mismatch.refusal(name, &path, &index_path, durable_log_len) {
+        return Err(ZenarError::RecoveryError(refusal));
+    }
+    Ok(Planned {
+        name: name.to_string(),
+        schema,
+        settled,
+        docs,
+        docs_missing,
+        store,
+        index_path,
+    })
 }
 
 /// Holds an exclusive advisory lock on `<root>/LOCK` for the life of the handle.
-fn acquire_lock(root: &Path) -> Result<File, ZenarError> {
+pub(crate) fn acquire_lock(root: &Path) -> Result<File, ZenarError> {
     let file = OpenOptions::new()
         .create(true)
         .read(true)
@@ -349,15 +409,15 @@ fn acquire_lock(root: &Path) -> Result<File, ZenarError> {
     }
 }
 
-fn index_path(root: &Path, name: &str) -> PathBuf {
+pub(crate) fn index_path(root: &Path, name: &str) -> PathBuf {
     root.join("vectors").join(format!("{name}.zvec"))
 }
 
-fn docs_path(root: &Path, name: &str) -> PathBuf {
+pub(crate) fn docs_path(root: &Path, name: &str) -> PathBuf {
     root.join("docs").join(format!("{name}.zdocs"))
 }
 
-fn absolute(path: &Path) -> Result<PathBuf, ZenarError> {
+pub(crate) fn absolute(path: &Path) -> Result<PathBuf, ZenarError> {
     if path.is_absolute() {
         Ok(path.to_path_buf())
     } else {

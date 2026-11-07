@@ -18,8 +18,10 @@ with VectorDB("./data") as db:                       # flushes and releases the 
 | `create_collection(name, dimension=None, bit_width=4)` | `dimension=None` is inferred from the first `add`. `bit_width` is 2, 3 or 4. |
 | `get_collection(name)` / `list_collections()` | |
 | `drop_collection(name)` | Deletes documents and the vector file. |
-| `rebuild(name)` | Re-runs crash reconciliation for one collection and rewrites its index file. Returns the repair counts. It is queued behind writes already in flight, including an add still syncing its log. |
-| `recovery_report()` | Repairs made when the database was opened. |
+| `rebuild(name)` | Checks one open collection: the log and the index must agree, with no interrupted tail. A mismatch raises `RecoveryError`, and nothing is removed. Queued behind writes already in flight, including an add still syncing its log. |
+| `recovery_report()` | Tail repairs made when the database was opened. |
+| `repair_collection(path, name)` (Rust only) | Removes what open refuses, for a closed database. Writes a quarantine first, then removes exactly what it lists. Returns `RepairReport`: the removed ids and the quarantine directory, or no quarantine when there was nothing to remove. |
+| `read_quarantine(dir)` (Rust only) | Reads a quarantine: the removed documents with their text and metadata, the removed vector ids, and the index file as it was before the repair. |
 | `stats()` | Per-collection row counts. |
 | `flush()` | Syncs the index and the document log of every collection. Every add made before it returns survives a process crash and a power loss. |
 | `close()` / `with` | Flushes and releases the lock. |
@@ -93,7 +95,10 @@ Every error inherits from `zenar.ZenarError`:
 until the database is reopened. A failed write that was cleanly undone leaves the collection usable, but the write may
 still have been applied. Check with `get()` before retrying (STORAGE.md, "What a failure leaves behind").
 
-`RecoveryError` on open means a file was removed, truncated or damaged outside Zenar. A vector file that cannot be parsed raises `PersistenceError` instead; one that parses but is shorter than at its last sync raises `RecoveryError`. The open is refused and the
+`RecoveryError` on open means a file was removed, truncated or damaged outside Zenar, or the document log and the vector index
+disagree in a way that an interrupted write cannot explain. The message names the collection, the file, the counts and up to
+five ids. The open is refused and nothing is changed. A vector file that cannot be parsed raises `PersistenceError` instead;
+one that parses but is shorter than at its last sync raises `RecoveryError`. The open is refused and the
 files are left as they were.
 
 Concurrent writes to one collection can share a sync. A write returns only after its own sync, so an `add` or `add_many`

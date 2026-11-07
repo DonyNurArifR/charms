@@ -14,6 +14,10 @@ project follows [semantic versioning](https://semver.org/) while it is pre-1.0.
   structure is dropped at the swap, filtered search is the same during the build and after it, and a random run with
   compactions agrees with a reference model. A Python test kills a process during a compaction and checks the reopened
   database.
+- `repair_collection(path, name)` removes what opening refuses, for a closed database. It writes a quarantine first: the
+  index file as it was, byte for byte, and a manifest with each removed document's text and metadata. Each repair step
+  is interruption-safe, and a repeated repair finishes the job. `read_quarantine(dir)` reads a quarantine back. Rust only.
+  The Python binding does not expose either function yet.
 
 ### Fixed
 - `rebuild(name)` could silently drop an acknowledged write made by a concurrent `add` or `add_many`. It ran while the
@@ -24,6 +28,17 @@ project follows [semantic versioning](https://semver.org/) while it is pre-1.0.
   successful swap, and the next delete starts the next attempt.
 
 ### Changed
+- **Opening refuses more, and may now refuse a database that opened before.** A committed document with no vector, a
+  vector whose committed delete is still in the index, and orphan vectors beyond the count the catalog allows, used to be
+  removed silently on open. They now fail the open with `RecoveryError`, which names the collection, the files, the counts
+  and up to five ids, and changes no file. Remove them with `repair_collection`, after a backup. The most common cause is
+  a delete that crashed between its index sync and its tombstone: that delete used to finish on reopen, and now refuses.
+  Interrupted adds (the tail past the committed lengths) are still removed on open, as before.
+- `rebuild(name)` no longer repairs. It checks the collection, and refuses any mismatch without removing anything.
+- A clean close (`drop` of the database or of a collection) records the lengths it synced, so the next open counts those
+  documents as committed. Before, it recorded nothing, so documents synced by a close were tail until the next flush.
+- Opening now checks every collection before it changes any file, so a refused open leaves all of them as they were.
+  A stale `catalog.json.tmp` is removed only after every check passes.
 - Writers have preference for the state lock. A writer announces itself before it waits for the lock, and new readers
   wait at that point, so one continuous reader no longer starves writers. With one reader and a continuous writer the
   writer went from about 1 batch per second to about 116, and the background swap now runs during the load. Reader

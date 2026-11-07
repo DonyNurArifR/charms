@@ -189,9 +189,16 @@ struct StagedPut {
 /// Document log plus indexes for one collection.
 pub struct DocStore {
     path: PathBuf,
-    /// The append handle. `None` only while compaction has released it for the rename.
+    /// The append handle. `None` only while compaction has released it for the rename, or for a log
+    /// that does not exist yet.
     file: Option<File>,
     len: u64,
+    /// The offset just past the last valid frame, and the file's length, as replayed. They differ
+    /// only for a torn tail, which `truncate_torn_tail` removes.
+    valid_end: u64,
+    file_end: u64,
+    /// For each id deleted by a replayed DEL frame, the offset just past its last such frame.
+    del_ends: HashMap<u64, u64>,
     fields: Vec<(String, FieldKind)>,
     index: Vec<FieldIndex>,
     rows: Vec<Row>,
@@ -250,6 +257,26 @@ impl DocStore {
                  a file was truncated outside Zenar"
             )));
         }
+        let mut store = Self::open_unchecked(path, fields, durable_len)?;
+        store.truncate_torn_tail()?;
+        Ok(store)
+    }
+
+    /// Replays an existing log, as `open_checked` does, but truncates nothing. A caller that must validate
+    /// several files before it changes any calls `truncate_torn_tail` once they all pass.
+    pub(crate) fn open_unchecked(
+        path: &Path,
+        fields: Vec<(String, FieldKind)>,
+        durable_len: u64,
+    ) -> Result<Self, ZenarError> {
+        let file = open_log(path).map_err(io_err)?;
+        let file_len = file.metadata().map_err(io_err)?.len();
+        if file_len < durable_len {
+            return Err(ZenarError::RecoveryError(format!(
+                "the document log is {file_len} bytes but was {durable_len} at its last sync; \
+                 a file was truncated outside Zenar"
+            )));
+        }
         let mut store = Self::empty(path.to_path_buf(), Some(file), 0, fields);
         let good_end = store.replay(file_len)?;
         if good_end < durable_len {
@@ -258,13 +285,41 @@ impl DocStore {
                  a synced record is damaged"
             )));
         }
-        if good_end < file_len {
-            let file = store.handle()?;
-            file.set_len(good_end).map_err(io_err)?;
-            file.sync_data().map_err(io_err)?;
-        }
+        store.valid_end = good_end;
+        store.file_end = file_len;
         store.len = good_end;
         Ok(store)
+    }
+
+    /// The log of a collection that has no file yet. Nothing is written until `create`.
+    pub(crate) fn absent(path: &Path, fields: Vec<(String, FieldKind)>) -> Self {
+        Self::empty(path.to_path_buf(), None, 0, fields)
+    }
+
+    /// Removes a torn tail: the bytes after the last valid frame. Nothing is removed when there are none.
+    pub(crate) fn truncate_torn_tail(&mut self) -> Result<(), ZenarError> {
+        if self.valid_end < self.file_end {
+            let valid_end = self.valid_end;
+            let file = self.handle()?;
+            file.set_len(valid_end).map_err(io_err)?;
+            file.sync_data().map_err(io_err)?;
+            self.file_end = valid_end;
+        }
+        Ok(())
+    }
+
+    /// Live documents with the offset just past each one's frame.
+    pub(crate) fn live_frame_ends(&self) -> Vec<(u64, u64)> {
+        self.rows
+            .iter()
+            .filter(|row| row.live)
+            .map(|row| (row.id, row.payload_off + u64::from(row.payload_len)))
+            .collect()
+    }
+
+    /// The offset just past the last replayed DEL frame for `id`, if the log has one.
+    pub(crate) fn del_end(&self, id: u64) -> Option<u64> {
+        self.del_ends.get(&id).copied()
     }
 
     fn empty(
@@ -281,6 +336,9 @@ impl DocStore {
             path,
             file,
             len,
+            valid_end: len,
+            file_end: len,
+            del_ends: HashMap::new(),
             fields,
             index,
             rows: Vec::new(),
@@ -1211,6 +1269,7 @@ impl DocStore {
             }
             Some(&DEL) => {
                 let id = read_u64(payload, 1)?;
+                self.del_ends.insert(id, payload_off + payload.len() as u64);
                 if let Some(row) = self.by_id.remove(&id) {
                     self.rows[row as usize].live = false;
                     self.live -= 1;

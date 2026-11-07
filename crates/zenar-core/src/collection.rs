@@ -11,6 +11,7 @@ use crate::docstore::{DocRef, DocStore, DocumentRow, FieldStats, Staged};
 use crate::error::ZenarError;
 use crate::filter::{Filter, validate};
 use crate::names::is_valid_field_name;
+use crate::recovery;
 use crate::storage::{VectorStore, validate_dimension, validate_vector};
 use crate::value::{FieldKind, MetaValue};
 
@@ -999,11 +1000,31 @@ impl Core {
     fn reconcile_state(
         &self,
         state: &mut WriteGuard<'_>,
-        _: (),
+        repair: bool,
     ) -> Result<RecoveryReport, ZenarError> {
         healthy(state)?;
         let mut report = RecoveryReport::default();
 
+        if !repair {
+            // A live collection has no interrupted write left in it, so the committed length is the whole
+            // log and the recorded count is the index's own. Any mismatch is damage, and nothing is removed.
+            let ids: HashSet<u64> = state.store.ids().collect();
+            let committed = state.docs.log_len();
+            let mismatch = recovery::classify(&state.docs, &ids, ids.len(), ids.len(), committed);
+            let refusal = mismatch.refusal(
+                &self.name,
+                state.docs.log_path(),
+                &self.index_path,
+                committed,
+            );
+            return match refusal {
+                Some(message) => Err(ZenarError::RecoveryError(message)),
+                None => Ok(report),
+            };
+        }
+
+        // Opening runs this only after every collection passed its checks (`database.rs`). What is left is
+        // the tail of an interrupted write, which is removed here.
         let live: HashSet<u64> = state.docs.live_ids().into_iter().collect();
         let mut orphan_docs: Vec<u64> = live
             .iter()
@@ -1924,11 +1945,13 @@ impl Collection {
     /// Reconciles on open, before the collection is shared. No write can be in flight, so this runs
     /// directly and skips the queue.
     pub(crate) fn reconcile_on_open(&self) -> Result<RecoveryReport, ZenarError> {
-        self.reconcile_locked()
+        self.with_write("reconcile", true, Core::reconcile_state)
+            .map_err(|(_, e)| e)?
     }
 
+    /// Verifies the collection under the write lock. A mismatch is refused, and nothing is removed.
     fn reconcile_locked(&self) -> Result<RecoveryReport, ZenarError> {
-        self.with_write("reconcile", (), Core::reconcile_state)
+        self.with_write("reconcile", false, Core::reconcile_state)
             .map_err(|(_, e)| e)?
     }
     /// Writes the current index file (used when a new collection is created with a dimension).
@@ -2224,17 +2247,31 @@ impl Collection {
 }
 
 impl Drop for Collection {
-    /// A clean close syncs adds that are still unsynced. Errors cannot be reported from
-    /// drop. If the sync fails, reconciliation on the next open repairs the state.
+    /// A clean close syncs adds that are still unsynced, and records the lengths it has synced, so that the next
+    /// open counts them as committed rather than as an interrupted tail. Errors cannot be reported from drop. If a
+    /// sync fails nothing is recorded, and the next open treats the unsynced bytes as tail.
     fn drop(&mut self) {
-        if let Ok(state) = self.state.get_mut()
-            && state.poisoned.is_none()
-            && state.unsynced > 0
-        {
-            let _ = state.store.sync(&self.core.index_path);
-            let _ = state.docs.sync();
+        let Ok(state) = self.state.get_mut() else {
+            return;
+        };
+        if state.poisoned.is_some() {
+            return;
+        }
+        if state.unsynced > 0 {
+            let store = state.store.sync(&self.core.index_path);
+            let docs = state.docs.sync();
+            if store.is_err() || docs.is_err() {
+                return;
+            }
             state.unsynced = 0;
         }
+        let log_len = state.docs.log_len();
+        let vectors = state.store.len();
+        let _ = self.core.catalog.update(&self.core.name, |entry| {
+            entry.durable_log_len = log_len;
+            entry.durable_vectors = vectors;
+            entry.compaction_pending = None;
+        });
     }
 }
 
@@ -2413,6 +2450,18 @@ mod recovery_tests {
         dir
     }
 
+    /// Puts the catalog's record of a collection back to `log_len` and `vectors`, as a crash after that flush would
+    /// leave it. A clean close records what it synced, so a test that simulates a crash rewinds the record.
+    fn rewind_catalog(dir: &Path, name: &str, log_len: u64, vectors: usize) {
+        let catalog = Catalog::open(&dir.join("catalog.json")).unwrap();
+        catalog
+            .update(name, |e| {
+                e.durable_log_len = log_len;
+                e.durable_vectors = vectors;
+            })
+            .unwrap();
+    }
+
     fn v(seed: f32) -> Vec<f32> {
         (0..8).map(|i| seed + i as f32).collect()
     }
@@ -2422,11 +2471,13 @@ mod recovery_tests {
     #[test]
     fn document_without_vector_is_removed_on_reopen() {
         let dir = temp_dir("orphan-doc");
+        let flushed_len;
         {
             let db = VectorDB::open(&dir).unwrap();
             let c = db.create_collection("od", Some(8), 4).unwrap();
             c.add(1, &v(1.0), "kept", vec![]).unwrap();
             db.flush().unwrap();
+            flushed_len = fs::metadata(dir.join("docs/od.zdocs")).unwrap().len();
             // Simulate the crash window: the document is durable, the vector is not.
             let mut state = c.write_state().unwrap();
             let staged = state
@@ -2440,6 +2491,9 @@ mod recovery_tests {
             state.docs.commit(staged);
             state.docs.sync().unwrap();
         }
+        // A clean close records what it synced, which here includes the document. A crash would not have
+        // recorded it, so the catalog is put back to the flush: the document is then past the committed log.
+        rewind_catalog(&dir, "od", flushed_len, 1);
         let db = VectorDB::open(&dir).unwrap();
         assert_eq!(db.recovery_report().orphaned_rows_removed, 1);
         let c = db.get_collection("od").unwrap();
@@ -2453,15 +2507,20 @@ mod recovery_tests {
     #[test]
     fn vector_without_document_is_removed_on_reopen() {
         let dir = temp_dir("stray-vec");
+        let flushed_len;
         {
             let db = VectorDB::open(&dir).unwrap();
             let c = db.create_collection("sv", Some(8), 4).unwrap();
             c.add(1, &v(1.0), "kept", vec![]).unwrap();
             db.flush().unwrap();
+            flushed_len = fs::metadata(dir.join("docs/sv.zdocs")).unwrap().len();
             let mut state = c.write_state().unwrap();
             state.store.add(&v(2.0), 2).unwrap();
             state.store.sync(&c.core.index_path).unwrap();
         }
+        // As for the document test: a crash leaves the catalog at the flush, so the vector is past the
+        // recorded count.
+        rewind_catalog(&dir, "sv", flushed_len, 1);
         let db = VectorDB::open(&dir).unwrap();
         assert_eq!(db.recovery_report().orphaned_vectors_removed, 1);
         let c = db.get_collection("sv").unwrap();
