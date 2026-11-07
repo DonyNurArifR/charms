@@ -23,6 +23,10 @@ use crate::value::{FieldKind, MetaValue};
 
 /// Payload size cap per record. Larger documents are rejected, not split.
 pub const MAX_PAYLOAD: usize = 16 * 1024 * 1024;
+/// The buffer that copies a torn tail, so a long tail (a length field inflated past the end of the file) is copied
+/// in chunks of this size.
+pub(crate) const TORN_COPY_CHUNK: usize = 64 * 1024;
+const _: () = assert!(TORN_COPY_CHUNK <= 64 * 1024, "the copy buffer stays small");
 /// Text size cap per document.
 pub const MAX_TEXT: usize = 8 * 1024 * 1024;
 /// Rows per collection. Row numbers are u32 internally.
@@ -308,14 +312,28 @@ impl DocStore {
         Ok(())
     }
 
-    /// The bytes past the last valid frame, which `truncate_torn_tail` removes. Empty when there is no torn tail.
-    pub(crate) fn torn_tail_bytes(&self) -> Result<Vec<u8>, ZenarError> {
-        if self.valid_end >= self.file_end {
-            return Ok(Vec::new());
+    /// Whether bytes follow the last valid frame. `truncate_torn_tail` removes them.
+    pub(crate) fn has_torn_tail(&self) -> bool {
+        self.valid_end < self.file_end
+    }
+
+    /// Copies the bytes past the last valid frame to `out`, a chunk at a time, so that the copy never holds more than
+    /// `TORN_COPY_CHUNK` bytes, however long the tail is. Returns the number of bytes copied.
+    pub(crate) fn copy_torn_tail(&self, out: &mut impl std::io::Write) -> Result<u64, ZenarError> {
+        if !self.has_torn_tail() {
+            return Ok(0);
         }
-        let mut buf = vec![0u8; (self.file_end - self.valid_end) as usize];
-        read_exact_at(self.handle()?, &mut buf, self.valid_end)?;
-        Ok(buf)
+        let file = self.handle()?;
+        let mut buf = vec![0u8; TORN_COPY_CHUNK];
+        let mut at = self.valid_end;
+        while at < self.file_end {
+            let n = usize::try_from(self.file_end - at)
+                .map_or(TORN_COPY_CHUNK, |left| left.min(TORN_COPY_CHUNK));
+            read_exact_at(file, &mut buf[..n], at)?;
+            out.write_all(&buf[..n]).map_err(io_err)?;
+            at += n as u64;
+        }
+        Ok(at - self.valid_end)
     }
 
     /// Live documents with the offset just past each one's frame.

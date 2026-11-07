@@ -274,8 +274,7 @@ pub fn repair_collection(path: impl AsRef<Path>, name: &str) -> Result<RepairRep
     // The quarantine is the first write. It holds the torn tail too: the bytes past the last valid frame, which the
     // truncation below removes. Nothing below runs unless the quarantine is complete.
     let rows = docs.fetch(&documents)?;
-    let torn = docs.torn_tail_bytes()?;
-    let dir = write_quarantine(&root, name, &index, &rows, &vectors, docs.log_len(), &torn)?;
+    let dir = write_quarantine(&root, name, &index, &rows, &vectors, &docs)?;
     stop_at(RepairStop::QuarantineWritten)?;
 
     // Destructive steps, now that the quarantine is complete: settle an interrupted compaction, drop the stale
@@ -377,8 +376,7 @@ fn write_quarantine(
     index: &Path,
     docs: &[DocumentRow],
     vectors: &[u64],
-    log_bytes: u64,
-    torn: &[u8],
+    log: &DocStore,
 ) -> Result<PathBuf, ZenarError> {
     let base = root.join("quarantine");
     fs::create_dir_all(&base).map_err(io_err)?;
@@ -391,16 +389,25 @@ fn write_quarantine(
     } else {
         None
     };
-    let log_tail = if torn.is_empty() {
-        None
-    } else {
-        write_durably(&dir.join(LOG_TAIL), torn)?;
+    // The torn tail is streamed from the log in chunks, so the copy holds a bounded buffer however long the tail is.
+    let log_tail = if log.has_torn_tail() {
+        let path = dir.join(LOG_TAIL);
+        let tmp = temp_name(&path);
+        {
+            let mut file = File::create(&tmp).map_err(io_err)?;
+            log.copy_torn_tail(&mut file)?;
+            file.sync_all().map_err(io_err)?;
+        }
+        fs::rename(&tmp, &path).map_err(io_err)?;
+        sync_parent(&path)?;
         Some(LOG_TAIL.to_string())
+    } else {
+        None
     };
     let manifest = Manifest {
         version: MANIFEST_VERSION,
         collection: name.to_string(),
-        log_bytes,
+        log_bytes: log.log_len(),
         documents: docs.iter().map(quarantined).collect(),
         vectors: vectors.to_vec(),
         index_snapshot,
@@ -1072,6 +1079,58 @@ mod tests {
         let db = VectorDB::open(&dir).expect("opens after the repair");
         assert_eq!(db.get_collection("c").unwrap().count().unwrap(), 3);
         drop(db);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A torn tail longer than the copy buffer is quarantined whole. The tail here is what a length field inflated past
+    /// the end of the file leaves behind: the frame reads as torn, and everything after it is the tail.
+    #[test]
+    fn a_torn_tail_larger_than_the_copy_buffer_is_quarantined_whole() {
+        let (dir, log_len) = flushed("l1c", &[1, 2, 3, 4]);
+        edit_index(&dir, |s| {
+            s.remove(2);
+            s.add(&v(9.0), 99).unwrap();
+        });
+        let size = 3 * crate::docstore::TORN_COPY_CHUNK + 1234;
+        let mut tail = Vec::with_capacity(size);
+        tail.extend_from_slice(&0x7fff_fff0u32.to_le_bytes());
+        tail.extend_from_slice(&[0x5a; 4]);
+        tail.extend((8..size).map(|i| (i % 251) as u8));
+        let mut bytes = fs::read(log_path(&dir)).unwrap();
+        bytes.extend_from_slice(&tail);
+        fs::write(log_path(&dir), bytes).unwrap();
+
+        let report = repair_collection(&dir, "c").unwrap();
+        let q = read_quarantine(report.quarantine.as_ref().unwrap()).unwrap();
+        let kept = fs::read(q.log_tail.expect("the torn tail is quarantined")).unwrap();
+        assert_eq!(
+            kept.len(),
+            tail.len(),
+            "the quarantine holds the whole tail"
+        );
+        assert!(kept == tail, "the quarantined bytes differ from the tail");
+        // Only the tombstone of document 2 follows the committed log now.
+        assert_eq!(fs::metadata(log_path(&dir)).unwrap().len(), log_len + 17);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The copy of a torn tail is bounded: it reads the tail in chunks, and returns the bytes it copied.
+    #[test]
+    fn copying_a_long_torn_tail_takes_several_bounded_chunks() {
+        let (dir, log_len) = flushed("l1d", &[1, 2]);
+        let size = 2 * crate::docstore::TORN_COPY_CHUNK + 7;
+        let mut bytes = fs::read(log_path(&dir)).unwrap();
+        // A frame whose length runs past the end of the file, so the tail is torn rather than corrupt.
+        let mut tail: Vec<u8> = (0..size).map(|i| (i % 199) as u8 | 1).collect();
+        tail[..4].copy_from_slice(&0x7fff_fff0u32.to_le_bytes());
+        bytes.extend_from_slice(&tail);
+        fs::write(log_path(&dir), bytes).unwrap();
+        let docs = DocStore::open_unchecked(&log_path(&dir), vec![], log_len).unwrap();
+        assert!(docs.has_torn_tail());
+        let mut out = Vec::new();
+        let copied = docs.copy_torn_tail(&mut out).unwrap();
+        assert_eq!(copied, size as u64);
+        assert!(out == tail);
         fs::remove_dir_all(&dir).ok();
     }
 

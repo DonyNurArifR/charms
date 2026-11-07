@@ -160,11 +160,31 @@ impl Drop for RemoveOnDrop {
 
 static COMPACTION_TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// How long `shutdown_compaction` waits when `running` is set but no thread handle exists (see there).
+const SHUTDOWN_STALL: Duration = Duration::from_secs(5);
+
 /// A temporary log that no other build, in this process or an earlier one, can share. The name keeps the prefix
 /// `<name>.log.compact`, which opening removes (`database::remove_compaction_temps`).
 fn unique_compaction_temp(log: &Path) -> PathBuf {
     let seq = COMPACTION_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     log.with_extension(format!("log.compact.{}-{seq}", std::process::id()))
+}
+
+/// Starts a compaction thread. `Builder::spawn` returns the OS error instead of panicking, so a refused thread can be
+/// reported to the caller. A test can refuse the next spawn of a collection (`Core::fail_next_spawn`).
+fn spawn_compaction_thread(runner: Arc<Collection>) -> std::io::Result<thread::JoinHandle<()>> {
+    #[cfg(test)]
+    if runner
+        .core
+        .fail_next_spawn
+        .swap(false, std::sync::atomic::Ordering::SeqCst)
+    {
+        return Err(std::io::Error::other("injected spawn failure"));
+    }
+    thread::Builder::new().spawn(move || {
+        // A failed build has nowhere to report to here. Its error is returned to `compact_now` only, in tests.
+        let _ = runner.compaction_body();
+    })
 }
 
 /// A test observer of the compaction transitions.
@@ -650,6 +670,10 @@ struct Core {
     compaction_hook: Mutex<Option<CompactionHook>>,
     #[cfg(test)]
     fail_compaction_at: Mutex<Option<&'static str>>,
+    /// Test hook: the next compaction thread this collection asks for is refused by the OS, as a full process table
+    /// would refuse it.
+    #[cfg(test)]
+    fail_next_spawn: std::sync::atomic::AtomicBool,
     /// Test hook: the next staging of a batch fails with an injected error, as a failed log write would.
     #[cfg(test)]
     fail_stage: AtomicBool,
@@ -1550,6 +1574,8 @@ impl Collection {
                 #[cfg(test)]
                 fail_compaction_at: Mutex::new(None),
                 #[cfg(test)]
+                fail_next_spawn: std::sync::atomic::AtomicBool::new(false),
+                #[cfg(test)]
                 fail_stage: AtomicBool::new(false),
                 #[cfg(test)]
                 search_retries: AtomicU64::new(0),
@@ -2022,14 +2048,21 @@ impl Collection {
             let _ = previous.join();
         }
         let runner = Arc::clone(&me);
-        // A failed build has nowhere to report to here. Its error is returned to `compact_now` only, in tests.
-        let handle = thread::spawn(move || {
-            let _ = runner.compaction_body();
-        });
-        me.compaction
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .thread = Some(handle);
+        match spawn_compaction_thread(runner) {
+            Ok(handle) => {
+                me.compaction
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .thread = Some(handle);
+            }
+            Err(_) => {
+                // The OS refused a thread. Nothing runs, so `running` must not stay set: a later delete tries again.
+                me.compaction
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .running = false;
+            }
+        }
     }
 
     /// The body of a compaction thread, or of `compact_now`. It builds and swaps, and again while the threshold is
@@ -2102,6 +2135,7 @@ impl Collection {
     /// collection is closed. A build still running then fails at its next check of the collection state, and its
     /// temporary log is removed. The wait is bounded by one snapshot write and replay, not by the whole build.
     pub(crate) fn shutdown_compaction(&self) {
+        let mut stalled_since: Option<Instant> = None;
         loop {
             let (handle, running) = {
                 let mut slot = self.compaction.lock().unwrap_or_else(|p| p.into_inner());
@@ -2109,12 +2143,20 @@ impl Collection {
             };
             match handle {
                 Some(handle) => {
+                    stalled_since = None;
                     let _ = handle.join();
                 }
                 None if !running => return,
-                // A thread has claimed `running` but not stored its handle yet, or another caller took the handle. In
-                // either case the loop waits for `running` to clear. It sleeps, so the wait does not spin a core.
-                None => thread::sleep(Duration::from_millis(1)),
+                // `running` is set and there is no handle. A thread stores its handle right after it claims `running`,
+                // so this lasts only a moment, unless another caller took the handle. Then the loop waits for `running`
+                // to clear, but no longer than `SHUTDOWN_STALL`: a stall must not hang the database's drop.
+                None => {
+                    let since = *stalled_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= SHUTDOWN_STALL {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(1));
+                }
             }
         }
     }
@@ -6241,8 +6283,6 @@ mod review_regressions {
             .recv_timeout(T)
             .expect("the new build never reached its replay");
 
-        // Release the old thread: it truncates and rewrites the temporary log the new build is about to rename.
-
         // Let the new build finish: catch-up, then the swap renames the temporary log over the log.
         new1_go.send(()).unwrap();
         let deadline = Instant::now() + T;
@@ -6675,5 +6715,112 @@ mod review_regressions {
             "the stale file fixed the new collection's dimension: {r:?}"
         );
         fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod thread_robustness_tests {
+    use super::*;
+    use crate::database::VectorDB;
+    use std::fs;
+    use std::sync::mpsc;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("zenar-thread-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// Collection "cp" with 10,000 documents, flushed.
+    fn fixture(dir: &Path) -> (VectorDB, Arc<Collection>) {
+        let db = VectorDB::open(dir).unwrap();
+        let c = db.create_collection("cp", Some(8), 4).unwrap();
+        let records: Vec<Record> = (0..10_000u64)
+            .map(|i| Record {
+                id: i,
+                vector: vec![0.1 + (i % 50) as f32 * 0.01; 8],
+                text: format!("doc {i}"),
+                metadata: vec![],
+            })
+            .collect();
+        for chunk in records.chunks(1000) {
+            c.add_many(chunk).unwrap();
+        }
+        db.flush().unwrap();
+        (db, c)
+    }
+
+    /// M1. The slot says a compaction runs, and no thread exists to end it. Dropping the database must return. Before
+    /// the bound on the wait in `shutdown_compaction`, this drop never returned.
+    #[test]
+    fn a_running_flag_without_a_thread_does_not_hang_the_drop() {
+        let dir = temp_dir("m1-hang");
+        let (db, c) = fixture(&dir);
+        c.compaction.lock().unwrap().running = true;
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || {
+            drop(c);
+            drop(db);
+            let _ = done.send(());
+        });
+        finished
+            .recv_timeout(Duration::from_secs(15))
+            .expect("dropping the database hung on a running flag with no thread");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// M1. The OS refuses the compaction thread. The flag must be cleared, so the next delete starts a compaction and
+    /// it completes.
+    #[test]
+    fn a_refused_compaction_thread_clears_running_and_the_next_delete_compacts() {
+        let dir = temp_dir("m1-spawn");
+        let (db, c) = fixture(&dir);
+        let log = dir.join("docs").join("cp.zdocs");
+        c.core.fail_next_spawn.store(true, Ordering::SeqCst);
+        c.delete_many(&(0..6000).collect::<Vec<u64>>()).unwrap();
+        assert!(
+            !c.compaction.lock().unwrap().running,
+            "a refused thread left `running` set"
+        );
+        assert_eq!(c.count().unwrap(), 4000);
+        let before = fs::metadata(&log).unwrap().len();
+
+        c.delete(6000).unwrap();
+        loop {
+            c.wait_for_compaction();
+            if !c.compaction.lock().unwrap().running {
+                break;
+            }
+        }
+        let after = fs::metadata(&log).unwrap().len();
+        assert!(
+            after < before,
+            "the next delete did not compact: {before} -> {after}"
+        );
+        assert_eq!(c.count().unwrap(), 3999);
+        drop(c);
+        drop(db);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// L2. Each build's temporary name is distinct, and keeps the prefix that opening removes.
+    #[test]
+    fn unique_compaction_temp_names_are_distinct_and_keep_the_prefix() {
+        let log = Path::new("/some/root/docs/cp.zdocs");
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..1000 {
+            let temp = unique_compaction_temp(log);
+            let name = temp.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(name.starts_with("cp.log.compact."), "{name}");
+            assert!(
+                name["cp.log.compact.".len()..]
+                    .split_once('-')
+                    .is_some_and(|(pid, seq)| {
+                        pid.parse::<u32>().is_ok() && seq.parse::<u64>().is_ok()
+                    }),
+                "{name}"
+            );
+            assert!(seen.insert(name), "two builds would share a temporary name");
+        }
     }
 }

@@ -534,3 +534,46 @@ mod tests {
         fs::remove_dir_all(&dir).ok();
     }
 }
+
+#[cfg(test)]
+mod temp_cleanup_tests {
+    use super::*;
+    use std::fs;
+
+    /// Opening removes the temporary logs of its collection, under the old fixed name and under the unique names,
+    /// and nothing else. A neighbouring collection whose name starts with the same letters keeps its files.
+    #[test]
+    fn remove_compaction_temps_removes_the_fixed_and_unique_names_of_one_collection() {
+        let root = std::env::temp_dir().join(format!("zenar-temps-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let docs = root.join("docs");
+        fs::create_dir_all(&docs).unwrap();
+        let removed = [
+            "cp.log.compact",
+            "cp.log.compact.42-7",
+            "cp.log.compact.42-8",
+        ];
+        let kept = [
+            "cp.zdocs",
+            "cp2.log.compact.1-1",
+            "cpx.log.compact",
+            "other.log.compact.9-9",
+        ];
+        for name in removed.iter().chain(kept.iter()) {
+            fs::write(docs.join(name), b"x").unwrap();
+        }
+
+        remove_compaction_temps(&root, "cp");
+
+        for name in removed {
+            assert!(!docs.join(name).exists(), "{name} was not removed");
+        }
+        for name in kept {
+            assert!(
+                docs.join(name).exists(),
+                "{name} was removed but belongs to another file"
+            );
+        }
+        fs::remove_dir_all(&root).ok();
+    }
+}
