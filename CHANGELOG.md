@@ -20,6 +20,25 @@ project follows [semantic versioning](https://semver.org/) while it is pre-1.0.
   The Python binding does not expose either function yet.
 
 ### Fixed
+- A panic in a background compaction left its running flag set, so no later delete started another compaction. The log
+  then grew without bound, and the build's temporary log stayed behind. The flag is now cleared on unwind, and the
+  temporary log is removed.
+- Closing a database no longer leaves its compaction thread running. A build could outlive the database, and its
+  collection, and then write its temporary log into a directory that a newer open was using. The database now stops and
+  waits for its build threads when it is dropped, and dropping a collection does the same before it removes the files.
+  A build that is still replaying fails at its next check of the collection state.
+- Each compaction build has its own temporary log name, `<name>.log.compact.<pid>-<seq>`. Opening removes every
+  temporary log of a collection. Two builds, or a build and a later open, can no longer write the same file.
+- A collection handle that outlives its database no longer writes on drop. Dropping it used to sync the index file
+  from its old in-memory state, and a newer open's index could be overwritten by it. Its catalog write had the same
+  effect: it could rewrite the whole `catalog.json` from a stale copy, which dropped a field added through the newer
+  open, or wrote lengths that broke a collection recreated under the same name.
+- `repair_collection` now writes its quarantine before anything else changes. Before, it settled a compaction, dropped a
+  stale catalog temporary and truncated the torn tail first. The torn tail is kept in the quarantine
+  (`log-tail.bin`), and the `quarantine/` directory entry is synced when it is created.
+- The invalid-dimension message now states the rule that is applied: positive, and at most 16384 once rounded up to a
+  multiple of 8. It said "a positive multiple of 8", which implied that 3 was refused. The check always accepted 3; only
+  the message was wrong.
 - `rebuild(name)` could silently drop an acknowledged write made by a concurrent `add` or `add_many`. It ran while the
   add's log was syncing with the lock released, saw the add's vectors as strays and removed them, and the add then
   returned success. The write is now queued behind the adds in flight, so the vectors of a group are never removed.

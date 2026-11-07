@@ -181,6 +181,9 @@ pub struct Quarantine {
     pub vectors: Vec<u64>,
     /// The index file as it was before the repair, byte for byte.
     pub index_snapshot: Option<PathBuf>,
+    /// The torn tail of the log as it was before the repair: the bytes past its last valid frame, which the repair
+    /// truncated. `None` when there was no torn tail.
+    pub log_tail: Option<PathBuf>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -192,7 +195,13 @@ struct Manifest {
     documents: Vec<QuarantinedDocument>,
     vectors: Vec<u64>,
     index_snapshot: Option<String>,
+    /// Absent in quarantines written before the torn tail was kept, so it reads as `None`.
+    #[serde(default)]
+    log_tail: Option<String>,
 }
+
+/// The copy of a torn log tail inside a quarantine.
+const LOG_TAIL: &str = "log-tail.bin";
 
 /// Removes what opening refuses. Writes a quarantine first, then removes exactly the documents and vectors that
 /// the quarantine lists. Not run by `VectorDB::open`. Safe to run again after an interruption: each run checks
@@ -204,12 +213,12 @@ pub fn repair_collection(path: impl AsRef<Path>, name: &str) -> Result<RepairRep
     let root = crate::database::absolute(path.as_ref())?;
     let _lock = crate::database::acquire_lock(&root)?;
     let catalog = Catalog::open(&root.join("catalog.json"))?;
-    catalog.clear_stale_temp();
     let entry = catalog
         .get(name)?
         .ok_or_else(|| ZenarError::CollectionNotFound(name.to_string()))?;
+    // Everything up to the quarantine only reads. The first write is the quarantine, so nothing that is later
+    // removed or changed can be lost before it is on disk.
     let settled = crate::database::settle_plan(&root, name, &entry)?;
-    crate::database::settle_apply(&root, &catalog, name, settled)?;
     let committed_len = settled.unwrap_or(entry.durable_log_len);
 
     let log = crate::database::docs_path(&root, name);
@@ -221,7 +230,6 @@ pub fn repair_collection(path: impl AsRef<Path>, name: &str) -> Result<RepairRep
         )));
     }
     let mut docs = DocStore::open_unchecked(&log, entry.schema()?, committed_len)?;
-    docs.truncate_torn_tail()?;
     let mut store = if index.exists() {
         VectorStore::load(&index, entry.dimension)?
     } else {
@@ -263,10 +271,18 @@ pub fn repair_collection(path: impl AsRef<Path>, name: &str) -> Result<RepairRep
         return Ok(report);
     }
 
-    // The quarantine comes first. Nothing below runs unless it is complete.
+    // The quarantine is the first write. It holds the torn tail too: the bytes past the last valid frame, which the
+    // truncation below removes. Nothing below runs unless the quarantine is complete.
     let rows = docs.fetch(&documents)?;
-    let dir = write_quarantine(&root, name, &index, &rows, &vectors, docs.log_len())?;
+    let torn = docs.torn_tail_bytes()?;
+    let dir = write_quarantine(&root, name, &index, &rows, &vectors, docs.log_len(), &torn)?;
     stop_at(RepairStop::QuarantineWritten)?;
+
+    // Destructive steps, now that the quarantine is complete: settle an interrupted compaction, drop the stale
+    // catalog temporary, and remove the torn tail.
+    crate::database::settle_apply(&root, &catalog, name, settled)?;
+    catalog.clear_stale_temp();
+    docs.truncate_torn_tail()?;
 
     // Documents first, as a delete does: the tombstones are synced before the vectors go, so a crash in between
     // leaves the vectors that the open refuses. Then the recorded count is lowered before the index shrinks, so
@@ -331,11 +347,25 @@ pub fn read_quarantine(dir: impl AsRef<Path>) -> Result<Quarantine, ZenarError> 
         }
         None => None,
     };
+    let log_tail = match manifest.log_tail {
+        Some(file) => {
+            let path = dir.join(&file);
+            if !path.exists() {
+                return Err(ZenarError::RecoveryError(format!(
+                    "quarantine {}: the log tail {file} is missing",
+                    dir.display()
+                )));
+            }
+            Some(path)
+        }
+        None => None,
+    };
     Ok(Quarantine {
         collection: manifest.collection,
         documents: manifest.documents,
         vectors: manifest.vectors,
         index_snapshot,
+        log_tail,
     })
 }
 
@@ -348,15 +378,24 @@ fn write_quarantine(
     docs: &[DocumentRow],
     vectors: &[u64],
     log_bytes: u64,
+    torn: &[u8],
 ) -> Result<PathBuf, ZenarError> {
     let base = root.join("quarantine");
     fs::create_dir_all(&base).map_err(io_err)?;
+    // The new `quarantine` entry in the database directory must be durable before anything is written into it.
+    sync_parent(&base)?;
     let dir = next_quarantine_dir(&base, name)?;
     let index_snapshot = if index.exists() {
         copy_durably(index, &dir.join(SNAPSHOT))?;
         Some(SNAPSHOT.to_string())
     } else {
         None
+    };
+    let log_tail = if torn.is_empty() {
+        None
+    } else {
+        write_durably(&dir.join(LOG_TAIL), torn)?;
+        Some(LOG_TAIL.to_string())
     };
     let manifest = Manifest {
         version: MANIFEST_VERSION,
@@ -365,6 +404,7 @@ fn write_quarantine(
         documents: docs.iter().map(quarantined).collect(),
         vectors: vectors.to_vec(),
         index_snapshot,
+        log_tail,
     };
     let bytes = serde_json::to_vec_pretty(&manifest)
         .map_err(|e| ZenarError::PersistenceError(e.to_string()))?;
@@ -957,6 +997,84 @@ mod tests {
         fs::remove_dir_all(&dir).ok();
     }
 
+    /// A stop right after the quarantine leaves every file as it was: the torn tail is still in the log, and the
+    /// catalog and the index are unchanged. The quarantine holds the torn tail, so the later truncation loses nothing.
+    #[test]
+    fn repair_writes_the_quarantine_before_truncating_the_torn_tail() {
+        let (dir, log_len) = flushed("l1a", &[1, 2, 3, 4]);
+        edit_index(&dir, |s| {
+            s.remove(2);
+            s.add(&v(9.0), 99).unwrap();
+        });
+        let torn = [0x10u8, 0, 0, 0, 1, 2, 3];
+        let mut bytes = fs::read(log_path(&dir)).unwrap();
+        bytes.extend_from_slice(&torn);
+        fs::write(log_path(&dir), bytes).unwrap();
+        let before = snapshot(&dir);
+        let err = interrupted(RepairStop::QuarantineWritten, || {
+            repair_collection(&dir, "c").unwrap_err()
+        });
+        assert!(err.to_string().contains("repair stopped"), "{err}");
+        assert_eq!(
+            snapshot(&dir),
+            before,
+            "a stop after the quarantine changed a file"
+        );
+
+        let dirs = quarantine_dirs(&dir);
+        assert_eq!(dirs.len(), 1);
+        let q = read_quarantine(&dirs[0]).unwrap();
+        let kept = fs::read(q.log_tail.expect("the torn tail is in the quarantine")).unwrap();
+        assert_eq!(kept, torn);
+
+        // The repair then finishes: the torn tail is gone, and only the tombstone of document 2 follows the log.
+        let report = repair_collection(&dir, "c").unwrap();
+        assert_eq!(report.documents_removed, vec![2]);
+        // A DEL frame is 8 bytes of header and 9 of payload.
+        assert_eq!(fs::metadata(log_path(&dir)).unwrap().len(), log_len + 17);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A stop right after the quarantine leaves an interrupted compaction pending, and its temporary log in place.
+    /// Settling it is a destructive step, so it waits for the quarantine.
+    #[test]
+    fn repair_writes_the_quarantine_before_settling_a_compaction() {
+        let (dir, log_len) = flushed("l1b", &[1, 2, 3, 4]);
+        edit_index(&dir, |s| {
+            s.remove(2);
+            s.add(&v(9.0), 99).unwrap();
+        });
+        // An interrupted compaction: the catalog recorded a new length, and the log is the length before it.
+        let catalog = Catalog::open(&dir.join("catalog.json")).unwrap();
+        catalog
+            .update("c", |e| {
+                e.durable_log_len = log_len + 10;
+                e.compaction_pending = Some(log_len);
+            })
+            .unwrap();
+        drop(catalog);
+        let stale_temp = dir.join("docs").join("c.log.compact.999-0");
+        fs::write(&stale_temp, b"stale").unwrap();
+        let before = snapshot(&dir);
+        let err = interrupted(RepairStop::QuarantineWritten, || {
+            repair_collection(&dir, "c").unwrap_err()
+        });
+        assert!(err.to_string().contains("repair stopped"), "{err}");
+        assert_eq!(
+            snapshot(&dir),
+            before,
+            "a stop after the quarantine settled the compaction"
+        );
+        assert!(stale_temp.exists());
+
+        repair_collection(&dir, "c").unwrap();
+        assert!(!stale_temp.exists(), "settling removes the temporary logs");
+        let db = VectorDB::open(&dir).expect("opens after the repair");
+        assert_eq!(db.get_collection("c").unwrap().count().unwrap(), 3);
+        drop(db);
+        fs::remove_dir_all(&dir).ok();
+    }
+
     // (c) Swapped ids. The format does not record which vector belongs to which document, so these are not
     // detectable. The tests record what happens today.
 
@@ -1017,6 +1135,269 @@ mod tests {
         );
         drop(c);
         drop(db);
+        fs::remove_dir_all(&dir).ok();
+    }
+}
+
+// Regression tests from the recovery review (REV6).
+#[cfg(test)]
+mod review_regressions {
+    use crate::collection::Record;
+    use crate::database::VectorDB;
+    use crate::value::MetaValue;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("zenar-rev6-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+    fn v(seed: f32) -> Vec<f32> {
+        (0..8)
+            .map(|i| ((seed + 1.0) * (i as f32 * 0.7 + 0.3)).sin())
+            .collect()
+    }
+    fn rec(id: u64) -> Record {
+        Record {
+            id,
+            vector: v(id as f32),
+            text: format!("doc {id}"),
+            metadata: vec![],
+        }
+    }
+    fn copy_tree(src: &Path, dst: &Path) {
+        fs::create_dir_all(dst).unwrap();
+        for e in fs::read_dir(src).unwrap() {
+            let e = e.unwrap();
+            let to = dst.join(e.file_name());
+            if e.path().is_dir() {
+                copy_tree(&e.path(), &to)
+            } else {
+                fs::copy(e.path(), &to).unwrap();
+            }
+        }
+    }
+    fn files(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        fn walk(root: &Path, d: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+            for e in fs::read_dir(d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    walk(root, &p, out)
+                } else {
+                    out.insert(
+                        p.strip_prefix(root).unwrap().to_path_buf(),
+                        fs::read(&p).unwrap(),
+                    );
+                }
+            }
+        }
+        let mut out = Default::default();
+        walk(dir, dir, &mut out);
+        out
+    }
+
+    /// R3, two phases: collection "a" has a torn tail that a normal open would truncate, collection "b" is damaged.
+    /// The refused open must leave a's log as it was.
+    #[test]
+    fn r3_refusal_leaves_a_healthy_collections_torn_tail_alone() {
+        let dir = temp_dir("r3");
+        {
+            let db = VectorDB::open(&dir).unwrap();
+            let a = db.create_collection("a", Some(8), 4).unwrap();
+            a.add_many(&[rec(1), rec(2)]).unwrap();
+            let b = db.create_collection("b", Some(8), 4).unwrap();
+            b.add_many(&[rec(1), rec(2), rec(3)]).unwrap();
+            db.flush().unwrap();
+        }
+        // a: a torn tail. b: document 2 loses its vector and a stray vector takes its place (count unchanged).
+        let mut log = fs::read(dir.join("docs/a.zdocs")).unwrap();
+        log.extend_from_slice(&[0x10, 0, 0, 0, 1, 2]);
+        fs::write(dir.join("docs/a.zdocs"), log).unwrap();
+        let ipath = dir.join("vectors/b.zvec");
+        let mut store = crate::storage::VectorStore::load(&ipath, Some(8)).unwrap();
+        store.remove(2);
+        store.add(&v(9.0), 99).unwrap();
+        store.sync(&ipath).unwrap();
+        drop(store);
+        let before = files(&dir);
+        let dirs_before: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        for _ in 0..3 {
+            assert!(VectorDB::open(&dir).is_err());
+        }
+        let after = files(&dir);
+        let a_len_before = before[&PathBuf::from("docs/a.zdocs")].len();
+        let a_len_after = after[&PathBuf::from("docs/a.zdocs")].len();
+        eprintln!(
+            "a.zdocs {a_len_before} -> {a_len_after} bytes; files identical: {}",
+            before == after
+        );
+        let _ = dirs_before;
+        assert_eq!(before, after, "a refused open changed a file");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// R1/R6: the boundary between committed and tail is the catalog's last record (flush, close, delete), not the
+    /// last acknowledged write. `add_many` returns after both files are synced, and records nothing. An index
+    /// restored from before those adds (the same size as the recorded count) loses their vectors.
+    #[test]
+    #[ignore = "owner decision (R1): acknowledged adds after the last flush; see docs/STORAGE.md"]
+    fn r1_acknowledged_adds_after_the_last_flush_are_silently_removed() {
+        let dir = temp_dir("r1");
+        let image = temp_dir("r1-image");
+        let db = VectorDB::open(&dir).unwrap();
+        let c = db.create_collection("c", Some(8), 4).unwrap();
+        c.add_many(&[rec(1), rec(2), rec(3)]).unwrap();
+        db.flush().unwrap();
+        let old_index = fs::read(dir.join("vectors/c.zvec")).unwrap();
+        c.add_many(&[rec(4), rec(5), rec(6), rec(7), rec(8)])
+            .unwrap(); // acknowledged, synced
+        copy_tree(&dir, &image); // what a crash (or a backup) leaves
+        drop(c);
+        drop(db);
+        fs::write(image.join("vectors/c.zvec"), old_index).unwrap(); // index from before the five adds
+        let opened = VectorDB::open(&image);
+        match &opened {
+            Ok(db) => {
+                let c = db.get_collection("c").unwrap();
+                eprintln!(
+                    "opened; count={} report={:?}",
+                    c.count().unwrap(),
+                    db.recovery_report()
+                );
+            }
+            Err(e) => eprintln!("refused: {e}"),
+        }
+        let db = opened.expect("expected a refusal or a clean open");
+        assert_eq!(
+            db.get_collection("c").unwrap().count().unwrap(),
+            8,
+            "acknowledged documents were removed silently"
+        );
+        fs::remove_dir_all(&dir).ok();
+        fs::remove_dir_all(&image).ok();
+    }
+
+    /// R1/R6: a corrupted length field in the lag region, large enough to run past the end of the file, reads as a
+    /// torn payload. Everything after it is truncated, including valid acknowledged records.
+    #[test]
+    #[ignore = "owner decision (R1): acknowledged adds after the last flush; see docs/STORAGE.md"]
+    fn r1_a_corrupt_length_in_the_lag_region_truncates_later_acknowledged_records() {
+        let dir = temp_dir("r1b");
+        let image = temp_dir("r1b-image");
+        let db = VectorDB::open(&dir).unwrap();
+        let c = db.create_collection("c", Some(8), 4).unwrap();
+        c.add_many(&[rec(1), rec(2), rec(3)]).unwrap();
+        db.flush().unwrap();
+        let flushed_len = fs::metadata(dir.join("docs/c.zdocs")).unwrap().len() as usize;
+        c.add_many(&[rec(4)]).unwrap();
+        c.add_many(&[rec(5)]).unwrap();
+        c.add_many(&[rec(6)]).unwrap();
+        copy_tree(&dir, &image);
+        drop(c);
+        drop(db);
+        let mut log = fs::read(image.join("docs/c.zdocs")).unwrap();
+        log[flushed_len..flushed_len + 4].copy_from_slice(&0x7fff_fff0u32.to_le_bytes()); // doc 4's frame length
+        fs::write(image.join("docs/c.zdocs"), log).unwrap();
+        let opened = VectorDB::open(&image);
+        match &opened {
+            Ok(db) => {
+                let c = db.get_collection("c").unwrap();
+                eprintln!(
+                    "opened; count={} report={:?}",
+                    c.count().unwrap(),
+                    db.recovery_report()
+                );
+            }
+            Err(e) => eprintln!("refused: {e}"),
+        }
+        let db = opened.expect("expected a refusal or a clean open");
+        assert_eq!(
+            db.get_collection("c").unwrap().count().unwrap(),
+            6,
+            "acknowledged documents 4, 5 and 6 were dropped"
+        );
+        fs::remove_dir_all(&dir).ok();
+        fs::remove_dir_all(&image).ok();
+    }
+
+    /// New with P0-A: `Drop for Collection` now writes the catalog. A handle that outlives its database holds the
+    /// old in-memory catalog and rewrites the whole file from it. Here the new instance extended the schema.
+    #[test]
+    fn l2_a_stale_handle_must_not_rewrite_the_catalog() {
+        let dir = temp_dir("stale-catalog");
+        let db1 = VectorDB::open(&dir).unwrap();
+        let c1 = db1.create_collection("a", Some(8), 4).unwrap();
+        c1.add_many(&[rec(1)]).unwrap();
+        db1.flush().unwrap();
+        drop(db1); // c1 is still held, as a Python handle would be
+
+        let db2 = VectorDB::open(&dir).unwrap();
+        let c2 = db2.get_collection("a").unwrap();
+        c2.add_many(&[Record {
+            id: 2,
+            vector: v(2.0),
+            text: "two".into(),
+            metadata: vec![("tag".into(), MetaValue::Text("x".into()))],
+        }])
+        .unwrap();
+        db2.flush().unwrap();
+        let catalog_before = fs::read_to_string(dir.join("catalog.json")).unwrap();
+        drop(c2);
+        drop(db2);
+        drop(c1); // the stale handle's Drop
+        let catalog_after = fs::read_to_string(dir.join("catalog.json")).unwrap();
+        eprintln!(
+            "catalog changed by the stale handle: {}",
+            catalog_before != catalog_after
+        );
+        let third = VectorDB::open(&dir);
+        match &third {
+            Ok(db) => eprintln!(
+                "third open ok: count={}",
+                db.get_collection("a").unwrap().count().unwrap()
+            ),
+            Err(e) => eprintln!("third open FAILS: {e}"),
+        }
+        assert!(catalog_before.contains("tag"));
+        assert_eq!(
+            catalog_before, catalog_after,
+            "a closed handle rewrote catalog.json"
+        );
+        assert!(third.is_ok());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The same, after drop_collection and a re-create: the old handle's lengths land on the new collection's entry.
+    #[test]
+    fn l2_a_stale_handle_must_not_overwrite_a_recreated_collections_lengths() {
+        let dir = temp_dir("stale-lengths");
+        let db = VectorDB::open(&dir).unwrap();
+        let old = db.create_collection("a", Some(8), 4).unwrap();
+        let many: Vec<Record> = (1..=200).map(rec).collect();
+        old.add_many(&many).unwrap(); // synced: unsynced == 0
+        db.drop_collection("a").unwrap();
+        let new = db.create_collection("a", Some(8), 4).unwrap();
+        new.add_many(&[rec(1)]).unwrap();
+        db.flush().unwrap();
+        drop(new);
+        drop(db);
+        drop(old); // the stale handle's Drop, after the database is gone
+        let reopened = VectorDB::open(&dir);
+        match &reopened {
+            Ok(db) => eprintln!(
+                "reopen ok: count={}",
+                db.get_collection("a").unwrap().count().unwrap()
+            ),
+            Err(e) => eprintln!("reopen FAILS: {e}"),
+        }
+        assert!(
+            reopened.is_ok(),
+            "the stale handle broke the recreated collection"
+        );
         fs::remove_dir_all(&dir).ok();
     }
 }

@@ -53,6 +53,9 @@ impl Drop for VectorDB {
             for collection in collections.values() {
                 let _ = collection.flush();
                 collection.close();
+                // A build thread holds its collection, and writes files of this database. The database does not end
+                // until those threads have ended, so no build outlives it, and none writes into a later open.
+                collection.shutdown_compaction();
             }
         }
     }
@@ -242,8 +245,11 @@ impl VectorDB {
         let Some(collection) = collections.remove(name) else {
             return Err(ZenarError::CollectionNotFound(name.to_string()));
         };
-        // Close the handle before its files go, so a write through it cannot recreate them.
+        // Close the handle before its files go, so a write through it cannot recreate them. Then stop any build, so
+        // that none writes a temporary log after the files are gone.
         collection.close();
+        collection.shutdown_compaction();
+        remove_compaction_temps(&self.root, name);
         self.catalog.remove(name)?;
         for path in [docs_path(&self.root, name), index_path(&self.root, name)] {
             if path.exists() {
@@ -294,14 +300,29 @@ pub(crate) fn settle_plan(
     Ok(Some(settled))
 }
 
-/// Applies what `settle_plan` decided, and removes the temporary compacted log, which is never the log.
+/// Removes every temporary compacted log of a collection: `<name>.log.compact` and the unique names that builds use
+/// (`<name>.log.compact.<pid>-<seq>`). They are never the log. Opening holds the database lock, and a closed database
+/// has no build left (`VectorDB::drop` waits for them), so no file removed here is in use.
+pub(crate) fn remove_compaction_temps(root: &Path, name: &str) {
+    let prefix = format!("{name}.log.compact");
+    let Ok(entries) = fs::read_dir(root.join("docs")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Applies what `settle_plan` decided, and removes the temporary compacted logs, which are never the log.
 pub(crate) fn settle_apply(
     root: &Path,
     catalog: &Catalog,
     name: &str,
     settled: Option<u64>,
 ) -> Result<(), ZenarError> {
-    let _ = fs::remove_file(docs_path(root, name).with_extension("log.compact"));
+    remove_compaction_temps(root, name);
     if let Some(len) = settled {
         catalog.update(name, |e| {
             e.durable_log_len = len;

@@ -361,3 +361,40 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 }
+
+#[cfg(test)]
+mod dimension_message_tests {
+    use super::*;
+
+    /// The message states the rule that `validate_dimension` applies: positive, and at most 16384 after rounding up to
+    /// a multiple of 8. The rule is `MAX_DIM`, so the message is checked against it.
+    #[test]
+    fn the_message_states_the_rule() {
+        assert_eq!(
+            MAX_DIM, 16384,
+            "the message says 16384; change it with MAX_DIM"
+        );
+        assert_eq!(
+            ZenarError::InvalidDimension(0).to_string(),
+            "invalid dimension 0: must be positive, and at most 16384 once rounded up to a multiple of 8"
+        );
+        assert_eq!(
+            ZenarError::InvalidDimension(16385).to_string(),
+            "invalid dimension 16385: must be positive, and at most 16384 once rounded up to a multiple of 8"
+        );
+    }
+
+    #[test]
+    fn dimension_zero_and_just_above_the_limit_are_refused_and_three_is_accepted() {
+        assert_eq!(validate_dimension(0), Err(ZenarError::InvalidDimension(0)));
+        assert_eq!(
+            validate_dimension(16385),
+            Err(ZenarError::InvalidDimension(16385))
+        );
+        assert!(
+            validate_dimension(3).is_ok(),
+            "3 pads to 8, which is within the limit"
+        );
+        assert!(validate_dimension(16384).is_ok());
+    }
+}

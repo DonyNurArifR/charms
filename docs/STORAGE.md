@@ -40,7 +40,13 @@ a thread reads the log up to a snapshot, writes the live records to a temporary 
 a new row table. It then copies the frames written since the snapshot. Only the swap holds the collection lock: it copies
 the last tail, syncs, records the pending lengths in the catalog, releases the log's file handle (Windows refuses to
 rename over an open file), renames the temporary file over the log, syncs the directory, and swaps in the new row table.
-The old row table is freed after the lock is released. A failed build removes its temporary file. A failure before the
+The old row table is freed after the lock is released. Each build writes its own temporary log, named
+`<name>.log.compact.<pid>-<seq>`, so no two builds share a name. A failed or panicking build removes its temporary log. A
+panic clears the collection's running flag, so the next delete starts the next compaction. Opening removes every
+temporary log of a collection. Closing the database (dropping it, or dropping the collection) stops its build thread and
+waits for it to end. A build that has not swapped yet fails at its next check of the collection state, so the wait is
+bounded by one snapshot write and replay: about 8 ms for the 10,000-document fixture in the test suite, with a delete that
+started a build just before the drop. A failure before the
 rename undoes itself, and the collection stays usable. A failure after the rename poisons the collection, and a reopen
 settles it by the rules in `docs/R3.md`, section 5. Deletes made during a build remain as dead rows until the next
 compaction (`docs/R3.md`, section 14). When a swap succeeds and the threshold is still crossed (the deletes made during
@@ -145,15 +151,20 @@ clean close recorded nothing, and documents it had synced were tail until the ne
 `repair_collection(path, name)` is the explicit, destructive repair. It is not run by `VectorDB::open`. It takes the
 database lock, so the database must be closed, and then:
 
-1. Checks the collection the same way the open does, and finds every document and vector that the open refuses.
-2. Writes a **quarantine** under `<root>/quarantine/<name>-NNNN/`, before anything is removed. It holds a copy of the
-   index file as it was (byte for byte; Zenar keeps the quantized index, not the original vectors, so this copy is the
-   only record of the removed vectors), and `manifest.json` with each removed document's id, text and metadata, and
-   the removed vector ids. The copy is synced and renamed into place, and the manifest is written last, so a quarantine
-   without a manifest is incomplete. `read_quarantine(dir)` reads one back.
-3. Tombstones the removed documents, and syncs the log.
-4. Lowers the recorded vector count by the number of vectors to remove, removes them from the index, and syncs the index.
-5. Records the new lengths.
+1. Checks the collection the same way the open does, and finds every document and vector that the open refuses. This
+   step only reads, and so does the settling of an interrupted compaction as it is planned.
+2. Writes a **quarantine** under `<root>/quarantine/<name>-NNNN/`. It is the first write of the repair, and it comes
+   before anything is removed or changed. It holds a copy of the index file as it was (byte for byte; Zenar keeps the
+   quantized index, not the original vectors, so this copy is the only record of the removed vectors), the torn tail of
+   the log (the bytes past its last valid frame, which step 3 truncates), and `manifest.json` with each removed
+   document's id, text and metadata, and the removed vector ids. Each file is synced and renamed into place, the
+   `quarantine/` directory entry is synced when it is created, and the manifest is written last, so a quarantine without a
+   manifest is incomplete. `read_quarantine(dir)` reads one back.
+3. Settles an interrupted compaction, removes the stale catalog temporary, and truncates the torn tail. Only now does
+   anything the quarantine holds leave the disk.
+4. Tombstones the removed documents, and syncs the log.
+5. Lowers the recorded vector count by the number of vectors to remove, removes them from the index, and syncs the index.
+6. Records the new lengths.
 
 A repair that stops at any step leaves a database that opening either accepts or refuses, and running the repair again
 finishes the job. Each run writes its own quarantine, and never overwrites an earlier one. Between them the quarantines
@@ -272,7 +283,7 @@ applied. Retrying an add that was applied returns `DuplicateId`.
 | `add_many` | Synced before it returns. |
 | `delete` | The index sync and the log sync happen before it returns. |
 | `flush()` | Syncs the index file and the log of every collection. Every add made before `flush()` returns survives a process crash **and** a power loss. |
-| Clean close | Unsynced adds are synced when the collection handle is dropped. |
+| Clean close | Dropping the database flushes every collection, closes it, and waits for its compaction thread. Unsynced adds are synced, and their lengths recorded. A collection handle that outlives the database writes nothing when it is dropped: it was closed, and its files may belong to a newer open. |
 
 `durable=True` makes every add power-safe on return. The default, `Normal`, gives the same guarantee after `flush()`.
 

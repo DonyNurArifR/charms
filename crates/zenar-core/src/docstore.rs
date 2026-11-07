@@ -308,6 +308,16 @@ impl DocStore {
         Ok(())
     }
 
+    /// The bytes past the last valid frame, which `truncate_torn_tail` removes. Empty when there is no torn tail.
+    pub(crate) fn torn_tail_bytes(&self) -> Result<Vec<u8>, ZenarError> {
+        if self.valid_end >= self.file_end {
+            return Ok(Vec::new());
+        }
+        let mut buf = vec![0u8; (self.file_end - self.valid_end) as usize];
+        read_exact_at(self.handle()?, &mut buf, self.valid_end)?;
+        Ok(buf)
+    }
+
     /// Live documents with the offset just past each one's frame.
     pub(crate) fn live_frame_ends(&self) -> Vec<(u64, u64)> {
         self.rows
