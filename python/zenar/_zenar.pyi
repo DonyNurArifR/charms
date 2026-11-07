@@ -12,29 +12,29 @@ Hit: TypeAlias = dict[str, Any]
 Document: TypeAlias = dict[str, Any]
 
 __all__ = [
-    "VectorDB",
     "Collection",
-    "Filter",
-    "Field",
-    "FieldNamespace",
-    "field",
-    "ZenarError",
-    "CollectionNotFoundError",
-    "CollectionClosedError",
     "CollectionAlreadyExistsError",
-    "InvalidCollectionNameError",
+    "CollectionClosedError",
+    "CollectionNotFoundError",
+    "DatabaseLockedError",
     "DimensionMismatchError",
     "DuplicateIdError",
-    "VectorNotFoundError",
-    "InvalidVectorError",
-    "InvalidMetadataError",
-    "InvalidFilterError",
+    "Field",
+    "FieldNamespace",
+    "Filter",
     "InvalidArgumentError",
-    "DatabaseLockedError",
-    "VectorStoreError",
+    "InvalidCollectionNameError",
+    "InvalidFilterError",
+    "InvalidMetadataError",
+    "InvalidVectorError",
     "MetadataStoreError",
     "PersistenceError",
     "RecoveryError",
+    "VectorDB",
+    "VectorNotFoundError",
+    "VectorStoreError",
+    "ZenarError",
+    "field",
 ]
 
 class ZenarError(Exception): ...
@@ -57,11 +57,11 @@ class RecoveryError(ZenarError): ...
 
 @final
 class Filter:
-    def __and__(self, other: "Filter", /) -> "Filter": ...
-    def __rand__(self, other: "Filter", /) -> "Filter": ...
-    def __or__(self, other: "Filter", /) -> "Filter": ...
-    def __ror__(self, other: "Filter", /) -> "Filter": ...
-    def __invert__(self) -> "Filter": ...
+    def __and__(self, other: Filter, /) -> Filter: ...
+    def __rand__(self, other: Filter, /) -> Filter: ...
+    def __or__(self, other: Filter, /) -> Filter: ...
+    def __ror__(self, other: Filter, /) -> Filter: ...
+    def __invert__(self) -> Filter: ...
     def __bool__(self) -> Literal[False]: ...
 
 @final
@@ -123,7 +123,7 @@ class Collection:
 
 @final
 class VectorDB:
-    def __new__(cls, path: str | None = None, durable: bool = False) -> "VectorDB": ...
+    def __new__(cls, path: str | None = None, durable: bool = False) -> VectorDB: ...
     def create_collection(
         self,
         name: str,
@@ -138,7 +138,7 @@ class VectorDB:
     def stats(self) -> dict[str, Any]: ...
     def flush(self) -> None: ...
     def close(self) -> None: ...
-    def __enter__(self) -> "VectorDB": ...
+    def __enter__(self) -> VectorDB: ...
     def __exit__(
         self, _exc_type: object = None, _exc: object = None, _tb: object = None
     ) -> Literal[False]: ...
