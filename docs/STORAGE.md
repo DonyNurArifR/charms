@@ -44,7 +44,8 @@ The old row table is freed after the lock is released. Each build writes its own
 `<name>.log.compact.<pid>-<seq>`, so no two builds share a name. A failed or panicking build removes its temporary log. A
 panic clears the collection's running flag, so the next delete starts the next compaction. Opening removes every
 temporary log of a collection. Closing the database (dropping it, or dropping the collection) stops its build thread and
-waits for it to end. A build that has not swapped yet fails at its next check of the collection state, so the wait is
+waits for it to end. If the OS refuses the thread, nothing runs, the running flag is cleared, and the next delete tries
+again. If the flag is set with no thread to wait for, the drop gives up that wait after five seconds rather than hang. A build that has not swapped yet fails at its next check of the collection state, so the wait is
 bounded by one snapshot write and replay: about 8 ms for the 10,000-document fixture in the test suite, with a delete that
 started a build just before the drop. A failure before the
 rename undoes itself, and the collection stays usable. A failure after the rename poisons the collection, and a reopen

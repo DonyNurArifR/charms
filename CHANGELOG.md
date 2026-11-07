@@ -20,6 +20,12 @@ project follows [semantic versioning](https://semver.org/) while it is pre-1.0.
   The Python binding does not expose either function yet.
 
 ### Fixed
+- If the OS refused a compaction thread, the database's next delete panicked, and the running flag stayed set. Closing
+  the database then waited for a thread that did not exist, and never returned. The thread is now started with a
+  spawn that reports the error: a refused thread clears the flag, and the next delete tries again. The wait on close
+  gives up after five seconds when the flag is set with no thread.
+- The torn tail that opening quarantines is streamed in chunks of at most 64 KiB. Before, the whole tail was read into
+  one buffer, which for a length field inflated past the end of the file could be the rest of the log.
 - A panic in a background compaction left its running flag set, so no later delete started another compaction. The log
   then grew without bound, and the build's temporary log stayed behind. The flag is now cleared on unwind, and the
   temporary log is removed.
