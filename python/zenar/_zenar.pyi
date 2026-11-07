@@ -116,7 +116,7 @@ class Collection:
     def search(
         self,
         vector: Vector,
-        top_k: int | None = None,
+        top_k: int | None = 10,
         filter: Filter | None = None,
         **equality: str | int | float | bool | datetime.datetime,
     ) -> list[Hit]: ...
@@ -128,7 +128,7 @@ class VectorDB:
         self,
         name: str,
         dimension: int | None = None,
-        bit_width: Literal[2, 3, 4] | None = None,
+        bit_width: Literal[2, 3, 4] | None = 4,
     ) -> Collection: ...
     def get_collection(self, name: str) -> Collection: ...
     def list_collections(self) -> list[str]: ...
