@@ -93,7 +93,7 @@ Every error inherits from `zenar.ZenarError`:
 until the database is reopened. A failed write that was cleanly undone leaves the collection usable, but the write may
 still have been applied. Check with `get()` before retrying (STORAGE.md, "What a failure leaves behind").
 
-`RecoveryError` on open means a file was removed, truncated or damaged outside Zenar. A truncated vector file raises `PersistenceError` instead. The open is refused and the
+`RecoveryError` on open means a file was removed, truncated or damaged outside Zenar. A vector file that cannot be parsed raises `PersistenceError` instead; one that parses but is shorter than at its last sync raises `RecoveryError`. The open is refused and the
 files are left as they were.
 
 Concurrent writes to one collection can share a sync. A write returns only after its own sync, so an `add` or `add_many`
@@ -196,7 +196,7 @@ The tool name must be 1 to 64 letters, digits, `_` or `-`. Any other name is ref
   model's arguments.
 - A scope is only as strong as the value you pass. Derive it from the authenticated user, not from the model's output.
 - Discovery over a large scope costs more than retrieval. `describe` on a 5% scope of 1M documents takes about 14 ms,
-  the core keeps each scope's statistics until the next write, so the cost is paid once per write, not per call. Cache the spec per session as well if the data changes slowly.
+  the core keeps statistics for up to 16 distinct scopes until the next write (the oldest is evicted when full), so each scope pays this cost once per write, not per call. Cache the spec per session as well if the data changes slowly.
 
 ### Discovery for many values
 
