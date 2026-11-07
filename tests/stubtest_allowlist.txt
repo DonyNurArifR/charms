@@ -6,7 +6,3 @@ zenar._zenar.Hit
 zenar._zenar.Document
 # __getattr__ is defined in Rust (tp_getattro), so it does not appear on the class at runtime.
 zenar._zenar.FieldNamespace.__getattr__
-# The stub gives the effective defaults (search top_k=10, create_collection bit_width=4). The PyO3 signatures
-# say `=None` and resolve it to those values inside the call, so stubtest sees None at runtime.
-zenar._zenar.Collection.search
-zenar._zenar.VectorDB.create_collection

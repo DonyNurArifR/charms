@@ -650,7 +650,12 @@ impl PyCollection {
 
     /// Top-`top_k` search. `filter=` takes a `field` expression; keyword
     /// arguments are equality conditions ANDed together. The two are mutually exclusive.
-    #[pyo3(signature = (vector, top_k=None, filter=None, **kwargs))]
+    // `top_k=None` still parses, so an explicit None is accepted and means the default (10). The text
+    // signature shows the effective default, so inspect and the stub report 10, not None.
+    #[pyo3(
+        signature = (vector, top_k=None, filter=None, **kwargs),
+        text_signature = "($self, vector, top_k=10, filter=None, **kwargs)"
+    )]
     fn search<'py>(
         &self,
         py: Python<'py>,
@@ -754,7 +759,11 @@ impl PyVectorDB {
         })
     }
 
-    #[pyo3(signature = (name, dimension=None, bit_width=None))]
+    // `bit_width=None` still parses, so an explicit None is accepted and means the default (4).
+    #[pyo3(
+        signature = (name, dimension=None, bit_width=None),
+        text_signature = "($self, name, dimension=None, bit_width=4)"
+    )]
     fn create_collection(
         &self,
         py: Python<'_>,
