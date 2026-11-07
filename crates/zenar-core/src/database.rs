@@ -111,7 +111,7 @@ impl VectorDB {
                 durable,
             ));
             collection.set_self_ref();
-            let report = collection.reconcile()?;
+            let report = collection.reconcile_on_open()?;
             recovery.orphaned_rows_removed += report.orphaned_rows_removed;
             recovery.orphaned_vectors_removed += report.orphaned_vectors_removed;
             collections.insert(name, collection);

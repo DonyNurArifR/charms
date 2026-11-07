@@ -114,6 +114,9 @@ The index file and the log can disagree after a crash. On open, each collection 
 | A live document with no vector in the index | Write a tombstone for it. Its vector is gone. | `orphaned_rows_removed` |
 | A vector in the index with no live document | Remove it from the index. | `orphaned_vectors_removed` |
 
+`rebuild(name)` runs the same reconciliation on an open collection. It is a queued write: it runs after the adds queued
+before it, and after an add group that is still syncing its log, so it never treats that group's vectors as strays.
+
 Both kinds of repair are durable after reconciliation. `db.recovery_report()` returns the counts. A non-zero count after a
 crash is expected when adds were not flushed. It means the unsynced window was discarded, not that data was corrupted.
 

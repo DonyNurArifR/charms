@@ -18,7 +18,7 @@ with VectorDB("./data") as db:                       # flushes and releases the 
 | `create_collection(name, dimension=None, bit_width=4)` | `dimension=None` is inferred from the first `add`. `bit_width` is 2, 3 or 4. |
 | `get_collection(name)` / `list_collections()` | |
 | `drop_collection(name)` | Deletes documents and the vector file. |
-| `rebuild(name)` | Re-runs crash reconciliation for one collection and rewrites its index file. Returns the repair counts. |
+| `rebuild(name)` | Re-runs crash reconciliation for one collection and rewrites its index file. Returns the repair counts. It is queued behind writes already in flight, including an add still syncing its log. |
 | `recovery_report()` | Repairs made when the database was opened. |
 | `stats()` | Per-collection row counts. |
 | `flush()` | Syncs the index and the document log of every collection. Every add made before it returns survives a process crash and a power loss. |

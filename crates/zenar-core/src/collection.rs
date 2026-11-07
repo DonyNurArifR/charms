@@ -437,6 +437,9 @@ enum Op {
     Calibrate(Vec<f32>),
     /// Swap in the structure a background compaction built.
     Compact,
+    /// Reconcile the log and the index. Runs alone, after the adds queued before it, so that it never
+    /// sees the vectors of a group that is still syncing. The report is left in the slot.
+    Reconcile(Arc<Mutex<Option<RecoveryReport>>>),
 }
 
 /// The queue of writes waiting for a leader.
@@ -1692,6 +1695,11 @@ impl Collection {
             Op::Flush => self.flush_locked().map(|()| 0),
             Op::Calibrate(sample) => self.calibrate_locked(sample).map(|()| 0),
             Op::Compact => self.swap_queued().map(|()| 0),
+            Op::Reconcile(slot) => {
+                let report = self.reconcile_locked()?;
+                *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(report);
+                Ok(0)
+            }
             Op::Add { .. } => unreachable!("adds run in run_adds"),
         }
     }
@@ -1904,7 +1912,22 @@ impl Collection {
         self.with_read((tool_name, scope), Core::tool_spec_locked)?
     }
 
+    /// Reconciles the log and the index. Queued like the other writes, so it runs after any add group that
+    /// is still syncing, and never sees that group's vectors as strays.
     pub fn reconcile(&self) -> Result<RecoveryReport, ZenarError> {
+        let slot = Arc::new(Mutex::new(None));
+        self.submit(Op::Reconcile(Arc::clone(&slot)))?;
+        let report = slot.lock().unwrap_or_else(|p| p.into_inner()).take();
+        report.ok_or_else(|| ZenarError::VectorStoreError("reconcile left no report".into()))
+    }
+
+    /// Reconciles on open, before the collection is shared. No write can be in flight, so this runs
+    /// directly and skips the queue.
+    pub(crate) fn reconcile_on_open(&self) -> Result<RecoveryReport, ZenarError> {
+        self.reconcile_locked()
+    }
+
+    fn reconcile_locked(&self) -> Result<RecoveryReport, ZenarError> {
         self.with_write("reconcile", (), Core::reconcile_state)
             .map_err(|(_, e)| e)?
     }
@@ -2774,6 +2797,7 @@ mod recovery_tests {
     }
 
     /// Sets the hook that runs while a write is between its index sync and its commit.
+    /// The hook runs on the leader thread, so it must not make a synchronous queue call (`reconcile`): it would block on itself.
     fn set_window_hook(c: &Collection, hook: impl Fn() + Send + Sync + 'static) {
         *c.window_hook.lock().unwrap() = Some(Arc::new(hook));
     }
@@ -3254,6 +3278,72 @@ mod recovery_tests {
         assert_eq!(count, 5);
         assert!(hits.iter().all(|h| h.id != 100), "{hits:?}");
         assert_eq!(writer.join().unwrap().unwrap(), 1);
+        assert_eq!(c.count().unwrap(), 6);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A reconcile that runs while an add group is in the window must not treat the group's vectors as
+    /// strays. The add returns Ok, and its document and vector survive, in memory and after a reopen.
+    #[test]
+    fn reconcile_in_window_keeps_the_pending_group() {
+        let dir = temp_dir("reconcile-window");
+        let db = VectorDB::open(&dir).unwrap();
+        let c = db.create_collection("rw", Some(8), 4).unwrap();
+        c.add_many(
+            &(0..5)
+                .map(|i| Record {
+                    id: i,
+                    vector: along(0.1, i),
+                    text: "c".into(),
+                    metadata: vec![],
+                })
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+
+        // The reconcile runs on its own thread, because the hook runs on the writer that is syncing the
+        // group. The hook waits, up to 10 s, for the reconcile to be queued behind the group, and records
+        // whether it was. A build without the queue never queues it, so the test then fails on that record.
+        let (started, handles) = std::sync::mpsc::channel();
+        let inner = Arc::clone(&c);
+        set_window_hook(&c, move || {
+            let worker = Arc::clone(&inner);
+            let handle = thread::spawn(move || worker.reconcile());
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline && inner.queue.lock().unwrap().pending.is_empty() {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let queued = !inner.queue.lock().unwrap().pending.is_empty();
+            started.send((handle, queued)).unwrap();
+        });
+        let added = c.add_many(&[Record {
+            id: 100,
+            vector: along(1.0, 100),
+            text: "p".into(),
+            metadata: vec![],
+        }]);
+        *c.window_hook.lock().unwrap() = None;
+
+        let (handle, queued) = handles.recv().expect("the hook ran");
+        assert!(
+            queued,
+            "the reconcile was not queued while the group was in the window"
+        );
+        let report = handle.join().unwrap().expect("reconcile succeeds");
+        assert!(report.is_clean(), "{report:?}");
+        assert_eq!(added.unwrap(), 1);
+        assert!(c.get(100).unwrap().is_some());
+        let hits = c.search(&along(1.0, 100), 1, None).unwrap();
+        assert_eq!(hits.first().map(|h| h.id), Some(100), "{hits:?}");
+        assert_eq!(c.count().unwrap(), 6);
+        drop(c);
+        drop(db);
+
+        let db = VectorDB::open(&dir).unwrap();
+        let c = db.get_collection("rw").unwrap();
+        assert!(c.get(100).unwrap().is_some());
+        let hits = c.search(&along(1.0, 100), 1, None).unwrap();
+        assert_eq!(hits.first().map(|h| h.id), Some(100), "{hits:?}");
         assert_eq!(c.count().unwrap(), 6);
         fs::remove_dir_all(&dir).ok();
     }

@@ -16,6 +16,9 @@ project follows [semantic versioning](https://semver.org/) while it is pre-1.0.
   database.
 
 ### Fixed
+- `rebuild(name)` could silently drop an acknowledged write made by a concurrent `add` or `add_many`. It ran while the
+  add's log was syncing with the lock released, saw the add's vectors as strays and removed them, and the add then
+  returned success. The write is now queued behind the adds in flight, so the vectors of a group are never removed.
 - A failed compaction no longer starts another build by itself. The check that a finished build may be due again ran after
   a failed swap too, so while the threshold stayed crossed a failing swap started a new build. It now runs only after a
   successful swap, and the next delete starts the next attempt.
