@@ -13,7 +13,6 @@ import time
 
 import numpy as np
 import pytest
-
 from zenar import DatabaseLockedError, VectorDB
 
 DIM = 16

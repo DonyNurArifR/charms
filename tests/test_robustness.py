@@ -8,7 +8,6 @@ import tempfile
 import threading
 
 import pytest
-
 import zenar
 
 

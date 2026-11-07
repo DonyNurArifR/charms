@@ -9,10 +9,10 @@
 """
 
 from ._zenar import (
+    Collection,
     CollectionAlreadyExistsError,
     CollectionClosedError,
     CollectionNotFoundError,
-    Collection,
     DatabaseLockedError,
     DimensionMismatchError,
     DuplicateIdError,

@@ -93,7 +93,7 @@ Every error inherits from `zenar.ZenarError`:
 until the database is reopened. A failed write that was cleanly undone leaves the collection usable, but the write may
 still have been applied. Check with `get()` before retrying (STORAGE.md, "What a failure leaves behind").
 
-`RecoveryError` on open means a file was removed, truncated or damaged outside Zenar. The open is refused and the
+`RecoveryError` on open means a file was removed, truncated or damaged outside Zenar. A truncated vector file raises `PersistenceError` instead. The open is refused and the
 files are left as they were.
 
 Concurrent writes to one collection can share a sync. A write returns only after its own sync, so an `add` or `add_many`
@@ -154,7 +154,7 @@ A JSON object. Each key is a field name. A plain value means equality. An object
 | `{"not": {...}}` | the object does not match |
 
 Operators: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `nin`. Timestamps are RFC 3339 strings. Field names are
-case-sensitive. An empty object matches everything. `and`, `or` and `not` cannot be field names. A `where` larger than
+lowercase ASCII (letters, digits and `_`, starting with a letter, at most 64 characters), the same rule as metadata field names. An empty object matches everything. `and`, `or` and `not` cannot be field names. A `where` larger than
 16 KB is refused. A `where` sent as a JSON-encoded string is decoded first, so `'{"tenant": "A"}'` works the same as
 `{"tenant": "A"}`; a string that does not decode to an object is refused.
 
@@ -196,7 +196,7 @@ The tool name must be 1 to 64 letters, digits, `_` or `-`. Any other name is ref
   model's arguments.
 - A scope is only as strong as the value you pass. Derive it from the authenticated user, not from the model's output.
 - Discovery over a large scope costs more than retrieval. `describe` on a 5% scope of 1M documents takes about 14 ms,
-  and it is not cached. Cache the spec per session if the data changes slowly.
+  the core keeps each scope's statistics until the next write, so the cost is paid once per write, not per call. Cache the spec per session as well if the data changes slowly.
 
 ### Discovery for many values
 
