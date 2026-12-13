@@ -103,9 +103,9 @@ the lock for about 2 ms per section, twice per group.
 
 | Mode | Operations |
 |---|---|
-| Writer gate | `add`, `add_many`, `delete`, `delete_many`, `flush`, `calibrate` |
+| Writer gate | `add`, `add_many`, `delete`, `delete_many`, `flush`, `calibrate`, `reconcile` (queued: runs after the adds queued before it, never during an add group's log sync) |
 | State, shared | `dimension`, `bit_width`, `get`, `get_many`, `count`, `search` (through `search_counted`), `describe`, `find_values`, `retrieve`, `fields_prompt`, `tool_spec` |
-| State, exclusive | `add`, `add_many`, `delete`, `delete_many` (three sections each), `flush` (whole run), `calibrate`, `reconcile` (on open), `persist` (on create) |
+| State, exclusive | `add`, `add_many`, `delete`, `delete_many` (three sections each), `flush` (whole run), `calibrate`, `reconcile` (queued; on open it runs directly, as no write is in flight), `persist` (on create) |
 
 ### What a write does now (before group commit)
 

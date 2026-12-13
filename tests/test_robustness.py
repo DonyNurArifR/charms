@@ -8,7 +8,6 @@ import tempfile
 import threading
 
 import pytest
-
 import zenar
 
 
@@ -198,9 +197,9 @@ def test_a_handle_cannot_write_after_its_collection_is_dropped():
 
 
 @pytest.mark.parametrize("make_filter", [
-    lambda f: f.p == float("nan"),
-    lambda f: f.p < float("nan"),
-    lambda f: f.p >= float("nan"),
+    lambda f: f.p == float("nan"),  # noqa: PLW0177 - builds a NaN filter on purpose; math.isnan would not build one
+    lambda f: f.p < float("nan"),  # noqa: PLW0177 - builds a NaN filter on purpose; math.isnan would not build one
+    lambda f: f.p >= float("nan"),  # noqa: PLW0177 - builds a NaN filter on purpose; math.isnan would not build one
     lambda f: f.p.isin([float("nan")]),
 ])
 def test_a_nan_filter_value_is_refused(make_filter):

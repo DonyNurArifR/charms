@@ -4,7 +4,6 @@ import random
 import tempfile
 
 import pytest
-
 import zenar
 
 jsonschema = pytest.importorskip("jsonschema")

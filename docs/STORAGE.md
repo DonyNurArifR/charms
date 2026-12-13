@@ -40,7 +40,14 @@ a thread reads the log up to a snapshot, writes the live records to a temporary 
 a new row table. It then copies the frames written since the snapshot. Only the swap holds the collection lock: it copies
 the last tail, syncs, records the pending lengths in the catalog, releases the log's file handle (Windows refuses to
 rename over an open file), renames the temporary file over the log, syncs the directory, and swaps in the new row table.
-The old row table is freed after the lock is released. A failed build removes its temporary file. A failure before the
+The old row table is freed after the lock is released. Each build writes its own temporary log, named
+`<name>.log.compact.<pid>-<seq>`, so no two builds share a name. A failed or panicking build removes its temporary log. A
+panic clears the collection's running flag, so the next delete starts the next compaction. Opening removes every
+temporary log of a collection. Closing the database (dropping it, or dropping the collection) stops its build thread and
+waits for it to end. If the OS refuses the thread, nothing runs, the running flag is cleared, and the next delete tries
+again. If the flag is set with no thread to wait for, the drop gives up that wait after five seconds rather than hang. A build that has not swapped yet fails at its next check of the collection state, so the wait is
+bounded by one snapshot write and replay: about 8 ms for the 10,000-document fixture in the test suite, with a delete that
+started a build just before the drop. A failure before the
 rename undoes itself, and the collection stays usable. A failure after the rename poisons the collection, and a reopen
 settles it by the rules in `docs/R3.md`, section 5. Deletes made during a build remain as dead rows until the next
 compaction (`docs/R3.md`, section 14). When a swap succeeds and the threshold is still crossed (the deletes made during
@@ -107,24 +114,82 @@ database is reopened. Reopening replays the durable state.
 
 ## Reconciliation on open
 
-The index file and the log can disagree after a crash. On open, each collection is reconciled:
+The index file and the log can disagree after a crash. Opening checks every collection before it changes any file. The
+check uses two boundaries that the catalog records at each flush, close and delete: the **committed log length**
+(`durable_log_len`) and the **recorded vector count** (`durable_vectors`).
 
-| Found | Action | Counted as |
+- Bytes past the committed log length are the tail of an interrupted write. A document in that tail with no vector was
+  an add whose vector never reached the disk. It is removed, and counted as `orphaned_rows_removed`.
+- A vector past the recorded count is the tail of an interrupted add: the index was synced and the log was not. It is
+  removed, and counted as `orphaned_vectors_removed`. The index can hold at most `index count - recorded count` such
+  vectors. More orphan vectors than that are not a tail, and they refuse the open.
+
+Anything else refuses the open with `RecoveryError`, and changes nothing:
+
+| Found | Why it is damage | Refused as |
 |---|---|---|
-| A live document with no vector in the index | Write a tombstone for it. Its vector is gone. | `orphaned_rows_removed` |
-| A vector in the index with no live document | Remove it from the index. | `orphaned_vectors_removed` |
+| A live document inside the committed log, with no vector | The index is synced before the log, so a committed document always has its vector. | Names the collection, both files, the count and up to five ids. |
+| A vector whose last log frame is a delete inside the committed log | A delete removes the vector before it writes the tombstone, so the vector should not exist. | The same, for the deleted ids. |
+| More orphan vectors than the recorded count allows | They cannot all be an interrupted add. | The same. |
 
-Both kinds of repair are durable after reconciliation. `db.recovery_report()` returns the counts. A non-zero count after a
-crash is expected when adds were not flushed. It means the unsynced window was discarded, not that data was corrupted.
+A committed document without its vector also covers a delete that stopped after its index sync and before its tombstone
+reached the disk. Such a delete used to finish silently on reopen. It now refuses, because the policy forbids removing a
+committed document without an explicit repair.
 
-Reconciliation only repairs the unsynced tail. The catalog also records the log length and the vector count at each flush and close, and at each delete.
-If a file is found shorter than that, something outside Zenar truncated or removed it. Opening then fails with
-`RecoveryError` and changes nothing, instead of dropping the documents that were already synced. This covers:
+Other checks, which also refuse before any change:
 
 - a log shorter than its recorded length, checked before the log is read, so a torn tail is not cut back first;
 - a log whose synced part is damaged at its end (the bytes are kept, the open is refused);
 - a missing log, which is refused and not recreated empty, while the catalog says it held synced bytes;
-- a vector index shorter than its recorded count, or missing.
+- a vector index shorter than its recorded count, or missing, or unreadable;
+- two live records with the same id, in the log (`RecoveryError`).
+
+A clean close records the lengths it synced, so that the next open counts those documents as committed. Before this, a
+clean close recorded nothing, and documents it had synced were tail until the next flush.
+
+### Repair
+
+`repair_collection(path, name)` is the explicit, destructive repair. It is not run by `VectorDB::open`. It takes the
+database lock, so the database must be closed, and then:
+
+1. Checks the collection the same way the open does, and finds every document and vector that the open refuses. This
+   step only reads, and so does the settling of an interrupted compaction as it is planned.
+2. Writes a **quarantine** under `<root>/quarantine/<name>-NNNN/`. It is the first write of the repair, and it comes
+   before anything is removed or changed. It holds a copy of the index file as it was (byte for byte; Zenar keeps the
+   quantized index, not the original vectors, so this copy is the only record of the removed vectors), the torn tail of
+   the log (the bytes past its last valid frame, which step 3 truncates), and `manifest.json` with each removed
+   document's id, text and metadata, and the removed vector ids. Each file is synced and renamed into place, the
+   `quarantine/` directory entry is synced when it is created, and the manifest is written last, so a quarantine without a
+   manifest is incomplete. `read_quarantine(dir)` reads one back.
+3. Settles an interrupted compaction, removes the stale catalog temporary, and truncates the torn tail. Only now does
+   anything the quarantine holds leave the disk.
+4. Tombstones the removed documents, and syncs the log.
+5. Lowers the recorded vector count by the number of vectors to remove, removes them from the index, and syncs the index.
+6. Records the new lengths.
+
+A repair that stops at any step leaves a database that opening either accepts or refuses, and running the repair again
+finishes the job. Each run writes its own quarantine, and never overwrites an earlier one. Between them the quarantines
+hold every item the repairs removed. A repair with nothing to remove writes nothing and returns no quarantine.
+
+`rebuild(name)` checks an open collection the same way, but with no interrupted tail: every mismatch is refused, and
+nothing is removed. It is a queued write: it runs after the adds queued before it, and after an add group that is still
+syncing its log, so it never treats that group's vectors as strays.
+
+Both kinds of repair are durable. `db.recovery_report()` returns the counts from the open. A non-zero count after a
+crash is expected when adds were not flushed. It means the unsynced window was discarded, not that data was corrupted.
+
+Limits of what can be detected:
+
+- **Swapped ids are not detected.** The index does not record which document each vector belongs to, and the log holds
+  no vectors. An index whose ids were swapped with each other opens, and serves each document's text with the other
+  document's vector. A swap inside the log, with a valid checksum, is the same. Tests record this
+  (`swapped_ids_in_an_older_unit_are_not_detected`, `swapped_ids_in_the_newest_unit_are_not_detected`).
+- **A vector has no position in the committed log.** A vector with no document is judged only by the count. A stray
+  vector with no document can therefore pass as a tail, when the index holds fewer vectors than the allowance.
+- **Adds since the last flush, close or delete are not committed** until one of them records the lengths. A
+  sync-boundary add (every 1000 adds) that the log holds is tail to the check. Corruption in it is removed, not refused.
+- **A database created before the lengths were recorded** has no committed boundary (`durable_log_len` reads as 0), so
+  every mismatch is treated as tail, as in earlier releases.
 
 A compaction that was interrupted is settled on open by the catalog's pending record (docs/R3.md, section 5): the log is
 either the compacted length or the length before the compaction, and anything else refuses to open. A file damaged in its
@@ -167,7 +232,7 @@ document. "Poisoned" is defined in the section above.
 | `add` or `add_many`: index sync succeeds, log sync fails | Yes | Undone, and usable, if the index re-sync and the truncation succeed. Poisoned if either fails. | Can be present. The vector is on disk, so reconciliation keeps the document if its bytes survived. An error can still have been applied. |
 | `add` or `add_many`: truncating the log back fails | Yes | Poisoned. | Leftover bytes are unsynced documents. Those without a vector are removed. |
 | `delete` fails at the index sync | Yes | Poisoned. | Present, with its vector. The delete was not applied. |
-| `delete` fails after the index sync (tombstone or log sync) | Yes | Poisoned. | Absent. The vector is gone, so the document is removed. |
+| `delete` fails after the index sync (tombstone or log sync) | Yes | Poisoned. | Absent if the tombstone bytes reached the disk. Otherwise the document is committed with no vector, so open refuses with `RecoveryError` until `repair_collection` removes it, into the quarantine. |
 | Compaction fails after the rename | Yes | Poisoned. | The log on disk is replayed. Its live documents are the same either way. |
 | `flush()` fails | Yes | Usable. Nothing already synced is undone. | Whatever reached the disk. |
 | A panic in the group's leader, after the index sync | Yes, for every write in the group (the panicking thread unwinds) | Poisoned. | The index was synced and the log bytes were written, so the group's writes may be present. Reconciliation keeps them if both files hold them. |
@@ -185,8 +250,10 @@ applied. Retrying an add that was applied returns `DuplicateId`.
 
 - Synced data is never dropped silently. A file shorter than its last sync, a missing file, or a synced record damaged
   at its end fails the open with `RecoveryError`, and the file is left as it was (tested).
-- A document without a vector, and a vector without a document, are both removed. The counts are in
+- A document or vector from an interrupted write, past the committed lengths, is removed. The counts are in
   `db.recovery_report()`. A count above zero after a crash is expected for adds that were not synced.
+- Any other mismatch between the two files refuses the open, and changes nothing. Only `repair_collection` removes it,
+  and it writes a quarantine first.
 - A poisoned collection refuses every operation until the database is reopened.
 - A reopen is only accepted when the index and the log agree after reconciliation.
 
@@ -203,6 +270,7 @@ applied. Retrying an add that was applied returns `DuplicateId`.
 ### Limits
 
 - Adds that were not synced are lost on a crash, by design. The default `Normal` syncs every 1000 adds.
+- A swapped id inside a valid, committed unit is not detected on open. Detecting it needs a per-document digest, which is a format change. V1 accepts this limit (review M2).
 - A vector index that is lost cannot be rebuilt from the log, because the log holds no vectors. Opening refuses, and the
   vectors have to be added again from the source data.
 - Each collection's index and log are checked against each other only on open. A file changed by another process while
@@ -212,12 +280,12 @@ applied. Retrying an add that was applied returns `DuplicateId`.
 
 | Operation | Durability |
 |---|---|
-| `add` | Synced every `SYNC_INTERVAL` (1000) adds. Adds since the last sync are lost on crash, and reconciliation removes what is left of them. |
+| `add` | Synced every `SYNC_INTERVAL` (1000) adds, and each sync records its lengths as durable. Adds after the last sync are unsynced: lost on crash, and reconciliation removes what is left of them. Such adds have no durable record yet, so a corrupt length among them is read as a torn tail. Call `flush()` to close that window. |
 | `add` with `durable=True` | Every add is synced before it returns. |
-| `add_many` | Synced before it returns. |
+| `add_many` | Synced before it returns, and its lengths are recorded as durable before it returns. Recovery treats a synced group as committed, so a corrupt frame inside it refuses the open. |
 | `delete` | The index sync and the log sync happen before it returns. |
 | `flush()` | Syncs the index file and the log of every collection. Every add made before `flush()` returns survives a process crash **and** a power loss. |
-| Clean close | Unsynced adds are synced when the collection handle is dropped. |
+| Clean close | Dropping the database flushes every collection, closes it, and waits for its compaction thread. Unsynced adds are synced, and their lengths recorded. A collection handle that outlives the database writes nothing when it is dropped: it was closed, and its files may belong to a newer open. |
 
 `durable=True` makes every add power-safe on return. The default, `Normal`, gives the same guarantee after `flush()`.
 
@@ -228,7 +296,19 @@ applied. Retrying an add that was applied returns `DuplicateId`.
 - `test_flush_makes_adds_survive_kill_minus_9` (Python): adds covered by a `flush()` survive SIGKILL.
 - `torn_tail_is_truncated_and_earlier_records_survive`, `zero_filled_tail_is_treated_as_torn`,
   `corruption_in_the_middle_is_an_error_not_a_silent_drop` (Rust, log level).
-- `document_without_vector_is_removed_on_reopen`, `vector_without_document_is_removed_on_reopen` (Rust, collection level).
+- `document_without_vector_is_removed_on_reopen`, `vector_without_document_is_removed_on_reopen` (Rust, collection level):
+  the tail of an interrupted write, past the catalog's lengths. The catalog is rewound to the flush, as a crash leaves it.
+- `recovery.rs` (Rust, the policy): `a_committed_document_without_its_vector_fails_closed`,
+  `a_vector_of_a_committed_delete_fails_closed`, `a_delete_interrupted_before_its_tombstone_fails_closed`,
+  `a_corrupt_committed_record_fails_closed`, `a_damaged_index_fails_closed`, `duplicate_ids_in_the_log_are_refused`,
+  `a_shortened_index_fails_closed_by_the_count_check`: each refusal leaves every file as it was, byte for byte, and
+  repeats the same error on a second and third open.
+  `an_orphan_vector_past_the_recorded_count_is_an_interrupted_write`, `an_uncommitted_tail_with_vectors_recovers`,
+  `an_uncommitted_document_without_its_vector_is_removed`, `a_torn_tail_is_truncated_and_nothing_committed_is_lost`:
+  legitimate tails recover as before.
+  `repair_quarantines_then_removes_exactly_what_it_lists`, `repair_stopped_after_the_quarantine_repeats_cleanly`,
+  `repair_stopped_part_way_through_the_removal_repeats_cleanly`, `repair_stopped_after_the_index_leaves_a_clean_database`:
+  the repair and its interruptions.
 - `poisoned_collection_refuses_every_operation` (Rust).
 - `failed_delete_poisons_and_reopen_keeps_the_document`, `failed_add_with_failing_index_poisons_and_reopen_leaves_no_trace`,
   `failed_add_many_with_failing_index_poisons_and_reopen_is_all_or_nothing` (Rust): real index-write failures, injected by making the index file

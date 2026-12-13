@@ -11,6 +11,7 @@ use crate::docstore::{DocRef, DocStore, DocumentRow, FieldStats, Staged};
 use crate::error::ZenarError;
 use crate::filter::{Filter, validate};
 use crate::names::is_valid_field_name;
+use crate::recovery;
 use crate::storage::{VectorStore, validate_dimension, validate_vector};
 use crate::value::{FieldKind, MetaValue};
 
@@ -122,6 +123,68 @@ struct CompactionSlot {
     running: bool,
     built: Option<Built>,
     thread: Option<thread::JoinHandle<()>>,
+}
+
+/// Clears `running` when a compaction panics, and removes the build it held, so that a later delete can start the
+/// next compaction. A normal exit clears `running` itself, so this does nothing then.
+struct RunningGuard<'a>(&'a Collection);
+
+impl Drop for RunningGuard<'_> {
+    fn drop(&mut self) {
+        if !thread::panicking() {
+            return;
+        }
+        let built = {
+            let mut slot = self.0.compaction.lock().unwrap_or_else(|p| p.into_inner());
+            slot.running = false;
+            slot.built.take()
+        };
+        if let Some(built) = built {
+            let tmp = built.tmp.clone();
+            drop(built);
+            let _ = fs::remove_file(tmp);
+        }
+    }
+}
+
+/// Removes a temporary log unless it is disarmed. A build that fails, or panics, leaves nothing behind.
+struct RemoveOnDrop(Option<PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+static COMPACTION_TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How long `shutdown_compaction` waits when `running` is set but no thread handle exists (see there).
+const SHUTDOWN_STALL: Duration = Duration::from_secs(5);
+
+/// A temporary log that no other build, in this process or an earlier one, can share. The name keeps the prefix
+/// `<name>.log.compact`, which opening removes (`database::remove_compaction_temps`).
+fn unique_compaction_temp(log: &Path) -> PathBuf {
+    let seq = COMPACTION_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    log.with_extension(format!("log.compact.{}-{seq}", std::process::id()))
+}
+
+/// Starts a compaction thread. `Builder::spawn` returns the OS error instead of panicking, so a refused thread can be
+/// reported to the caller. A test can refuse the next spawn of a collection (`Core::fail_next_spawn`).
+fn spawn_compaction_thread(runner: Arc<Collection>) -> std::io::Result<thread::JoinHandle<()>> {
+    #[cfg(test)]
+    if runner
+        .core
+        .fail_next_spawn
+        .swap(false, std::sync::atomic::Ordering::SeqCst)
+    {
+        return Err(std::io::Error::other("injected spawn failure"));
+    }
+    thread::Builder::new().spawn(move || {
+        // A failed build has nowhere to report to here. Its error is returned to `compact_now` only, in tests.
+        let _ = runner.compaction_body();
+    })
 }
 
 /// A test observer of the compaction transitions.
@@ -437,6 +500,9 @@ enum Op {
     Calibrate(Vec<f32>),
     /// Swap in the structure a background compaction built.
     Compact,
+    /// Reconcile the log and the index. Runs alone, after the adds queued before it, so that it never
+    /// sees the vectors of a group that is still syncing. The report is left in the slot.
+    Reconcile(Arc<Mutex<Option<RecoveryReport>>>),
 }
 
 /// The queue of writes waiting for a leader.
@@ -604,6 +670,10 @@ struct Core {
     compaction_hook: Mutex<Option<CompactionHook>>,
     #[cfg(test)]
     fail_compaction_at: Mutex<Option<&'static str>>,
+    /// Test hook: the next compaction thread this collection asks for is refused by the OS, as a full process table
+    /// would refuse it.
+    #[cfg(test)]
+    fail_next_spawn: std::sync::atomic::AtomicBool,
     /// Test hook: the next staging of a batch fails with an injected error, as a failed log write would.
     #[cfg(test)]
     fail_stage: AtomicBool,
@@ -694,7 +764,7 @@ impl Core {
             || state.unsynced + batch.added.len() >= SYNC_INTERVAL;
         if !needs_sync {
             state.unsynced += batch.added.len();
-            self.commit_batch(state, batch);
+            self.commit_batch(state, batch, Ok(()));
             return AddStep::Finished;
         }
 
@@ -725,7 +795,10 @@ impl Core {
         state.pending = 0;
         state.unsynced = 0;
         self.counters.record_sync_group(batch.members.len());
-        self.commit_batch(state, batch);
+        // The sync made this group durable, so record its lengths before any member is acknowledged. Without
+        // this, the group would count as tail on the next open, and a corrupt length could silently remove it (H2).
+        let durable = self.record_durable(state).map_err(|e| poison(state, e));
+        self.commit_batch(state, batch, durable);
     }
 
     /// Validates one add request and stages it into the batch. A request error leaves the batch as
@@ -797,8 +870,9 @@ impl Core {
 
     /// Makes a batch visible and finishes its members. The first vector of a collection fixes its
     /// dimension, which is recorded in the catalog. If that write fails, the batch is already visible,
-    /// so every member gets the error and may still be applied (docs/STORAGE.md).
-    fn commit_batch(&self, state: &mut State, batch: Batch) {
+    /// so every member gets the error and may still be applied (docs/STORAGE.md). `durable` is the
+    /// result of recording the lengths after the batch's sync; an error there also reaches every member.
+    fn commit_batch(&self, state: &mut State, batch: Batch, durable: Result<(), ZenarError>) {
         for staged in batch.staged {
             state.docs.commit(staged);
             state.committed_len = state.docs.log_len();
@@ -808,6 +882,7 @@ impl Core {
         } else {
             Ok(())
         };
+        let recorded = durable.and(recorded);
         for (req, count, _) in &batch.members {
             req.finish(match &recorded {
                 Ok(()) => Ok(*count),
@@ -996,11 +1071,31 @@ impl Core {
     fn reconcile_state(
         &self,
         state: &mut WriteGuard<'_>,
-        _: (),
+        repair: bool,
     ) -> Result<RecoveryReport, ZenarError> {
         healthy(state)?;
         let mut report = RecoveryReport::default();
 
+        if !repair {
+            // A live collection has no interrupted write left in it, so the committed length is the whole
+            // log and the recorded count is the index's own. Any mismatch is damage, and nothing is removed.
+            let ids: HashSet<u64> = state.store.ids().collect();
+            let committed = state.docs.log_len();
+            let mismatch = recovery::classify(&state.docs, &ids, ids.len(), ids.len(), committed);
+            let refusal = mismatch.refusal(
+                &self.name,
+                state.docs.log_path(),
+                &self.index_path,
+                committed,
+            );
+            return match refusal {
+                Some(message) => Err(ZenarError::RecoveryError(message)),
+                None => Ok(report),
+            };
+        }
+
+        // Opening runs this only after every collection passed its checks (`database.rs`). What is left is
+        // the tail of an interrupted write, which is removed here.
         let live: HashSet<u64> = state.docs.live_ids().into_iter().collect();
         let mut orphan_docs: Vec<u64> = live
             .iter()
@@ -1484,6 +1579,8 @@ impl Collection {
                 #[cfg(test)]
                 fail_compaction_at: Mutex::new(None),
                 #[cfg(test)]
+                fail_next_spawn: std::sync::atomic::AtomicBool::new(false),
+                #[cfg(test)]
                 fail_stage: AtomicBool::new(false),
                 #[cfg(test)]
                 search_retries: AtomicU64::new(0),
@@ -1692,6 +1789,11 @@ impl Collection {
             Op::Flush => self.flush_locked().map(|()| 0),
             Op::Calibrate(sample) => self.calibrate_locked(sample).map(|()| 0),
             Op::Compact => self.swap_queued().map(|()| 0),
+            Op::Reconcile(slot) => {
+                let report = self.reconcile_locked()?;
+                *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(report);
+                Ok(0)
+            }
             Op::Add { .. } => unreachable!("adds run in run_adds"),
         }
     }
@@ -1904,8 +2006,25 @@ impl Collection {
         self.with_read((tool_name, scope), Core::tool_spec_locked)?
     }
 
+    /// Reconciles the log and the index. Queued like the other writes, so it runs after any add group that
+    /// is still syncing, and never sees that group's vectors as strays.
     pub fn reconcile(&self) -> Result<RecoveryReport, ZenarError> {
-        self.with_write("reconcile", (), Core::reconcile_state)
+        let slot = Arc::new(Mutex::new(None));
+        self.submit(Op::Reconcile(Arc::clone(&slot)))?;
+        let report = slot.lock().unwrap_or_else(|p| p.into_inner()).take();
+        report.ok_or_else(|| ZenarError::VectorStoreError("reconcile left no report".into()))
+    }
+
+    /// Reconciles on open, before the collection is shared. No write can be in flight, so this runs
+    /// directly and skips the queue.
+    pub(crate) fn reconcile_on_open(&self) -> Result<RecoveryReport, ZenarError> {
+        self.with_write("reconcile", true, Core::reconcile_state)
+            .map_err(|(_, e)| e)?
+    }
+
+    /// Verifies the collection under the write lock. A mismatch is refused, and nothing is removed.
+    fn reconcile_locked(&self) -> Result<RecoveryReport, ZenarError> {
+        self.with_write("reconcile", false, Core::reconcile_state)
             .map_err(|(_, e)| e)?
     }
     /// Writes the current index file (used when a new collection is created with a dimension).
@@ -1920,25 +2039,62 @@ impl Collection {
         let Some(me) = self.self_ref.get().and_then(std::sync::Weak::upgrade) else {
             return;
         };
-        {
+        let previous = {
             let mut slot = me.compaction.lock().unwrap_or_else(|p| p.into_inner());
             if slot.running {
                 return;
             }
             slot.running = true;
+            slot.thread.take()
+        };
+        // The previous thread cleared `running` before it ended, so joining it does not wait for this thread. Joining
+        // it here keeps at most one compaction thread alive, which `shutdown_compaction` relies on.
+        if let Some(previous) = previous {
+            let _ = previous.join();
         }
         let runner = Arc::clone(&me);
-        let handle = thread::spawn(move || {
-            let _ = runner.run_compaction();
-        });
-        me.compaction
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .thread = Some(handle);
+        match spawn_compaction_thread(runner) {
+            Ok(handle) => {
+                me.compaction
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .thread = Some(handle);
+            }
+            Err(_) => {
+                // The OS refused a thread. Nothing runs, so `running` must not stay set: a later delete tries again.
+                me.compaction
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .running = false;
+            }
+        }
     }
 
-    /// Builds the compacted structure, then queues its swap. Clears `running` when done.
-    fn run_compaction(&self) -> Result<(), ZenarError> {
+    /// The body of a compaction thread, or of `compact_now`. It builds and swaps, and again while the threshold is
+    /// still crossed. `running` is cleared on every exit, including a panic, by `RunningGuard`.
+    fn compaction_body(&self) -> Result<(), ZenarError> {
+        let _running = RunningGuard(self);
+        loop {
+            let result = self.build_and_swap();
+            if result.is_ok() && self.compaction_due() {
+                // Deletes made during the build found it running, and did not start one. Build again now.
+                continue;
+            }
+            self.compaction
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .running = false;
+            // A delete may have crossed the threshold between the check above and the clear. Its delete found
+            // `running` set, so this thread takes the next build itself. A failed build is not retried here: it would
+            // fail the same way, without end. The next delete starts the next attempt.
+            if !(result.is_ok() && self.compaction_due() && self.claim_running()) {
+                return result;
+            }
+        }
+    }
+
+    /// Builds the compacted structure and queues its swap. The caller holds `running`.
+    fn build_and_swap(&self) -> Result<(), ZenarError> {
         let result = match self.build_compaction() {
             Ok(built) => {
                 self.compaction
@@ -1949,28 +2105,65 @@ impl Collection {
             }
             Err(e) => Err(e),
         };
-        let leftover = {
-            let mut slot = self.compaction.lock().unwrap_or_else(|p| p.into_inner());
-            slot.running = false;
-            slot.built.take()
-        };
+        let leftover = self
+            .compaction
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .built
+            .take();
         if let Some(built) = leftover {
             // The swap did not take the build: remove its temporary log.
             let tmp = built.tmp.clone();
             drop(built);
             let _ = fs::remove_file(tmp);
         }
-        // Deletes made during a successful build may already have passed the threshold. Their delete found a build
-        // running and did not start one, so start the next compaction here. A failed one is not retried here: it
-        // would fail the same way and start again, without end. The next delete starts the next attempt.
-        let due = result.is_ok()
-            && self
-                .with_read((), |_, state, ()| state.docs.should_compact())
-                .is_ok_and(|due| due);
-        if due {
-            self.start_compaction();
-        }
         result
+    }
+
+    /// Whether the log passes the compaction threshold now.
+    fn compaction_due(&self) -> bool {
+        self.with_read((), |_, state, ()| state.docs.should_compact())
+            .is_ok_and(|due| due)
+    }
+
+    /// Sets `running` if no compaction holds it. Returns whether this caller now holds it.
+    fn claim_running(&self) -> bool {
+        let mut slot = self.compaction.lock().unwrap_or_else(|p| p.into_inner());
+        if slot.running {
+            return false;
+        }
+        slot.running = true;
+        true
+    }
+
+    /// Stops the compaction thread, if one runs, and waits until it has ended. Called by the database after the
+    /// collection is closed. A build still running then fails at its next check of the collection state, and its
+    /// temporary log is removed. The wait is bounded by one snapshot write and replay, not by the whole build.
+    pub(crate) fn shutdown_compaction(&self) {
+        let mut stalled_since: Option<Instant> = None;
+        loop {
+            let (handle, running) = {
+                let mut slot = self.compaction.lock().unwrap_or_else(|p| p.into_inner());
+                (slot.thread.take(), slot.running)
+            };
+            match handle {
+                Some(handle) => {
+                    stalled_since = None;
+                    let _ = handle.join();
+                }
+                None if !running => return,
+                // `running` is set and there is no handle. A thread stores its handle right after it claims `running`,
+                // so this lasts only a moment, unless another caller took the handle. Then the loop waits for `running`
+                // to clear, but no longer than `SHUTDOWN_STALL`: a stall must not hang the database's drop.
+                None => {
+                    let since = *stalled_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= SHUTDOWN_STALL {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(1));
+                }
+            }
+        }
     }
 
     /// Builds the compacted document structure without the collection lock (docs/R3.md, section 3):
@@ -1983,20 +2176,16 @@ impl Collection {
     /// Writes continue meanwhile. They append to the old log, and the swap copies whatever is left.
     fn build_compaction(&self) -> Result<Built, ZenarError> {
         let (path, fields, snapshot) = self.with_read((), Core::compaction_snapshot)??;
-        let tmp = path.with_extension("log.compact");
-        let _ = fs::remove_file(&tmp);
-        match self.build_into(&path, &tmp, fields, snapshot) {
-            Ok((docs, tail_from)) => Ok(Built {
-                docs,
-                tmp,
-                tail_from,
-            }),
-            Err(e) => {
-                // A failed build leaves nothing behind: the temporary log is never the log.
-                let _ = fs::remove_file(&tmp);
-                Err(e)
-            }
-        }
+        let tmp = unique_compaction_temp(&path);
+        // A failed or panicking build leaves nothing behind: the temporary log is never the log.
+        let mut cleanup = RemoveOnDrop(Some(tmp.clone()));
+        let (docs, tail_from) = self.build_into(&path, &tmp, fields, snapshot)?;
+        cleanup.0 = None;
+        Ok(Built {
+            docs,
+            tmp,
+            tail_from,
+        })
     }
 
     /// The steps of `build_compaction` that write the temporary log.
@@ -2007,6 +2196,8 @@ impl Collection {
         fields: Vec<(String, FieldKind)>,
         snapshot: u64,
     ) -> Result<(DocStore, u64), ZenarError> {
+        // A build that starts after the collection is closed does no work: `shutdown_compaction` waits for it.
+        self.with_read((), |_, _, ()| ())?;
         self.core.compaction_point("build snapshot")?;
         DocStore::write_snapshot(path, snapshot, tmp)?;
         self.core.compaction_point("build temp synced")?;
@@ -2060,7 +2251,7 @@ impl Collection {
             }
             slot.running = true;
         }
-        self.run_compaction()
+        self.compaction_body()
     }
 
     /// Test only: writers announced and not yet past their `write()` call.
@@ -2201,17 +2392,33 @@ impl Collection {
 }
 
 impl Drop for Collection {
-    /// A clean close syncs adds that are still unsynced. Errors cannot be reported from
-    /// drop. If the sync fails, reconciliation on the next open repairs the state.
+    /// A clean close syncs adds that are still unsynced, and records the lengths it has synced, so that the next
+    /// open counts them as committed rather than as an interrupted tail. Errors cannot be reported from drop. If a
+    /// sync fails nothing is recorded, and the next open treats the unsynced bytes as tail.
     fn drop(&mut self) {
-        if let Ok(state) = self.state.get_mut()
-            && state.poisoned.is_none()
-            && state.unsynced > 0
-        {
-            let _ = state.store.sync(&self.core.index_path);
-            let _ = state.docs.sync();
+        let Ok(state) = self.state.get_mut() else {
+            return;
+        };
+        // A closed collection was flushed by the database that closed it. Its handle may outlive that database, and
+        // then a sync here would write this collection's state over a newer open's index file.
+        if state.closed || state.poisoned.is_some() {
+            return;
+        }
+        if state.unsynced > 0 {
+            let store = state.store.sync(&self.core.index_path);
+            let docs = state.docs.sync();
+            if store.is_err() || docs.is_err() {
+                return;
+            }
             state.unsynced = 0;
         }
+        let log_len = state.docs.log_len();
+        let vectors = state.store.len();
+        let _ = self.core.catalog.update(&self.core.name, |entry| {
+            entry.durable_log_len = log_len;
+            entry.durable_vectors = vectors;
+            entry.compaction_pending = None;
+        });
     }
 }
 
@@ -2390,6 +2597,18 @@ mod recovery_tests {
         dir
     }
 
+    /// Puts the catalog's record of a collection back to `log_len` and `vectors`, as a crash after that flush would
+    /// leave it. A clean close records what it synced, so a test that simulates a crash rewinds the record.
+    fn rewind_catalog(dir: &Path, name: &str, log_len: u64, vectors: usize) {
+        let catalog = Catalog::open(&dir.join("catalog.json")).unwrap();
+        catalog
+            .update(name, |e| {
+                e.durable_log_len = log_len;
+                e.durable_vectors = vectors;
+            })
+            .unwrap();
+    }
+
     fn v(seed: f32) -> Vec<f32> {
         (0..8).map(|i| seed + i as f32).collect()
     }
@@ -2399,11 +2618,13 @@ mod recovery_tests {
     #[test]
     fn document_without_vector_is_removed_on_reopen() {
         let dir = temp_dir("orphan-doc");
+        let flushed_len;
         {
             let db = VectorDB::open(&dir).unwrap();
             let c = db.create_collection("od", Some(8), 4).unwrap();
             c.add(1, &v(1.0), "kept", vec![]).unwrap();
             db.flush().unwrap();
+            flushed_len = fs::metadata(dir.join("docs/od.zdocs")).unwrap().len();
             // Simulate the crash window: the document is durable, the vector is not.
             let mut state = c.write_state().unwrap();
             let staged = state
@@ -2417,6 +2638,9 @@ mod recovery_tests {
             state.docs.commit(staged);
             state.docs.sync().unwrap();
         }
+        // A clean close records what it synced, which here includes the document. A crash would not have
+        // recorded it, so the catalog is put back to the flush: the document is then past the committed log.
+        rewind_catalog(&dir, "od", flushed_len, 1);
         let db = VectorDB::open(&dir).unwrap();
         assert_eq!(db.recovery_report().orphaned_rows_removed, 1);
         let c = db.get_collection("od").unwrap();
@@ -2430,15 +2654,20 @@ mod recovery_tests {
     #[test]
     fn vector_without_document_is_removed_on_reopen() {
         let dir = temp_dir("stray-vec");
+        let flushed_len;
         {
             let db = VectorDB::open(&dir).unwrap();
             let c = db.create_collection("sv", Some(8), 4).unwrap();
             c.add(1, &v(1.0), "kept", vec![]).unwrap();
             db.flush().unwrap();
+            flushed_len = fs::metadata(dir.join("docs/sv.zdocs")).unwrap().len();
             let mut state = c.write_state().unwrap();
             state.store.add(&v(2.0), 2).unwrap();
             state.store.sync(&c.core.index_path).unwrap();
         }
+        // As for the document test: a crash leaves the catalog at the flush, so the vector is past the
+        // recorded count.
+        rewind_catalog(&dir, "sv", flushed_len, 1);
         let db = VectorDB::open(&dir).unwrap();
         assert_eq!(db.recovery_report().orphaned_vectors_removed, 1);
         let c = db.get_collection("sv").unwrap();
@@ -2774,6 +3003,7 @@ mod recovery_tests {
     }
 
     /// Sets the hook that runs while a write is between its index sync and its commit.
+    /// The hook runs on the leader thread, so it must not make a synchronous queue call (`reconcile`): it would block on itself.
     fn set_window_hook(c: &Collection, hook: impl Fn() + Send + Sync + 'static) {
         *c.window_hook.lock().unwrap() = Some(Arc::new(hook));
     }
@@ -3254,6 +3484,72 @@ mod recovery_tests {
         assert_eq!(count, 5);
         assert!(hits.iter().all(|h| h.id != 100), "{hits:?}");
         assert_eq!(writer.join().unwrap().unwrap(), 1);
+        assert_eq!(c.count().unwrap(), 6);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A reconcile that runs while an add group is in the window must not treat the group's vectors as
+    /// strays. The add returns Ok, and its document and vector survive, in memory and after a reopen.
+    #[test]
+    fn reconcile_in_window_keeps_the_pending_group() {
+        let dir = temp_dir("reconcile-window");
+        let db = VectorDB::open(&dir).unwrap();
+        let c = db.create_collection("rw", Some(8), 4).unwrap();
+        c.add_many(
+            &(0..5)
+                .map(|i| Record {
+                    id: i,
+                    vector: along(0.1, i),
+                    text: "c".into(),
+                    metadata: vec![],
+                })
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+
+        // The reconcile runs on its own thread, because the hook runs on the writer that is syncing the
+        // group. The hook waits, up to 10 s, for the reconcile to be queued behind the group, and records
+        // whether it was. A build without the queue never queues it, so the test then fails on that record.
+        let (started, handles) = std::sync::mpsc::channel();
+        let inner = Arc::clone(&c);
+        set_window_hook(&c, move || {
+            let worker = Arc::clone(&inner);
+            let handle = thread::spawn(move || worker.reconcile());
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline && inner.queue.lock().unwrap().pending.is_empty() {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let queued = !inner.queue.lock().unwrap().pending.is_empty();
+            started.send((handle, queued)).unwrap();
+        });
+        let added = c.add_many(&[Record {
+            id: 100,
+            vector: along(1.0, 100),
+            text: "p".into(),
+            metadata: vec![],
+        }]);
+        *c.window_hook.lock().unwrap() = None;
+
+        let (handle, queued) = handles.recv().expect("the hook ran");
+        assert!(
+            queued,
+            "the reconcile was not queued while the group was in the window"
+        );
+        let report = handle.join().unwrap().expect("reconcile succeeds");
+        assert!(report.is_clean(), "{report:?}");
+        assert_eq!(added.unwrap(), 1);
+        assert!(c.get(100).unwrap().is_some());
+        let hits = c.search(&along(1.0, 100), 1, None).unwrap();
+        assert_eq!(hits.first().map(|h| h.id), Some(100), "{hits:?}");
+        assert_eq!(c.count().unwrap(), 6);
+        drop(c);
+        drop(db);
+
+        let db = VectorDB::open(&dir).unwrap();
+        let c = db.get_collection("rw").unwrap();
+        assert!(c.get(100).unwrap().is_some());
+        let hits = c.search(&along(1.0, 100), 1, None).unwrap();
+        assert_eq!(hits.first().map(|h| h.id), Some(100), "{hits:?}");
         assert_eq!(c.count().unwrap(), 6);
         fs::remove_dir_all(&dir).ok();
     }
@@ -4156,11 +4452,29 @@ mod recovery_tests {
         *c.core.fail_compaction_at.lock().unwrap() = Some("build replayed");
         c.delete_many(&(0..6000).collect::<Vec<u64>>()).unwrap();
         c.wait_for_compaction();
-        assert!(!dir.join("docs").join("cp.log.compact").exists());
+        assert!(
+            temp_logs(&dir).is_empty(),
+            "a failed build left a temporary log"
+        );
         assert_eq!(c.count().unwrap(), 4000);
         drop(c);
         drop(db);
         fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The temporary logs of collection `cp`: each build has its own name, `cp.log.compact.<pid>-<seq>`.
+    fn temp_logs(dir: &Path) -> Vec<PathBuf> {
+        let Ok(entries) = fs::read_dir(dir.join("docs")) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("cp.log.compact"))
+            })
+            .collect()
     }
 
     /// Waits until no compaction is running, including one that a finished compaction started.
@@ -4499,10 +4813,15 @@ mod recovery_tests {
         wait_until_idle(&c);
         drop(c);
         drop(db);
-        let temp = copies.join("docs").join("cp.log.compact");
-        assert!(temp.exists(), "the copy holds the temporary log");
+        assert!(
+            !temp_logs(&copies).is_empty(),
+            "the copy holds the temporary log"
+        );
         let recovered = VectorDB::open(&copies).unwrap();
-        assert!(!temp.exists(), "the reopen removed the temporary log");
+        assert!(
+            temp_logs(&copies).is_empty(),
+            "the reopen removed the temporary log"
+        );
         check_compacting_fixture(&recovered);
         drop(recovered);
         fs::remove_dir_all(&dir).ok();
@@ -5449,6 +5768,9 @@ mod admission_tests {
         let stop = Arc::new(AtomicBool::new(false));
         let (cr, sr) = (Arc::clone(&c), Arc::clone(&stop));
         let (reads_tx, reads_rx) = mpsc::channel();
+        // Counts the reader's completed reads, so the writer can wait until the reader is really running.
+        let progress = Arc::new(AtomicU64::new(0));
+        let pr = Arc::clone(&progress);
         let reader = thread::spawn(move || {
             let mut reads = 0u64;
             while !sr.load(Ordering::SeqCst) {
@@ -5456,9 +5778,20 @@ mod admission_tests {
                 std::hint::black_box(guard.docs.live_count());
                 drop(guard);
                 reads += 1;
+                pr.store(reads, Ordering::SeqCst);
             }
             let _ = reads_tx.send(reads);
         });
+        // On a loaded runner the writer could finish all its writes before the reader is first scheduled. Wait for
+        // the reader's first read, so the test checks starvation against a reader that is actually running.
+        let started = std::time::Instant::now();
+        while progress.load(Ordering::SeqCst) == 0 {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the reader never ran a read"
+            );
+            thread::yield_now();
+        }
         let (tx, rx) = mpsc::channel();
         let cw = Arc::clone(&c);
         let writer = thread::spawn(move || {
@@ -5713,5 +6046,800 @@ mod lock_architecture_tests {
             1,
         );
         assert!(unexpected_lockers(&stray).contains(&"stray_probe".to_string()));
+    }
+}
+
+// Regression tests from the compaction review (REV5).
+#[cfg(test)]
+mod review_regressions {
+    use super::*;
+    use crate::database::VectorDB;
+    use std::fs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    use std::thread;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("zenar-rev5-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn axis(a: usize, bias: f32) -> Vec<f32> {
+        let mut v = vec![0.0f32; 8];
+        v[a % 8] = 1.0;
+        v[(a + 1) % 8] = bias;
+        v
+    }
+
+    /// 10,000 committed documents, flushed. Deleting 6,000 of them makes the log due for compaction.
+    fn fixture(dir: &Path) -> (VectorDB, Arc<Collection>) {
+        let db = VectorDB::open(dir).unwrap();
+        let c = db.create_collection("cp", Some(8), 4).unwrap();
+        for chunk in (0..10_000u64).collect::<Vec<_>>().chunks(1000) {
+            let records: Vec<Record> = chunk
+                .iter()
+                .map(|&i| Record {
+                    id: i,
+                    vector: axis(i as usize, 0.01 * (i % 50) as f32),
+                    text: format!("doc {i}"),
+                    metadata: vec![],
+                })
+                .collect();
+            c.add_many(&records).unwrap();
+        }
+        db.flush().unwrap();
+        (db, c)
+    }
+
+    /// Whether any temporary compaction log of collection `cp` is in the docs directory.
+    fn tmp_left(dir: &Path) -> bool {
+        fs::read_dir(dir.join("docs"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("cp.log.compact")
+            })
+    }
+
+    type Hook = Arc<dyn Fn(&'static str) + Send + Sync>;
+    fn set_compaction_hook(c: &Collection, hook: impl Fn(&'static str) + Send + Sync + 'static) {
+        let hook: Hook = Arc::new(hook);
+        *c.core.compaction_hook.lock().unwrap() = Some(hook);
+    }
+
+    /// A gate: the hook announces that it arrived, then waits to be released.
+    struct Gate {
+        reached: mpsc::Sender<()>,
+        go: Mutex<mpsc::Receiver<()>>,
+    }
+    fn gate() -> (Arc<Gate>, mpsc::Receiver<()>, mpsc::Sender<()>) {
+        let (reached, reached_rx) = mpsc::channel();
+        let (go_tx, go) = mpsc::channel();
+        (
+            Arc::new(Gate {
+                reached,
+                go: Mutex::new(go),
+            }),
+            reached_rx,
+            go_tx,
+        )
+    }
+    impl Gate {
+        fn pass(&self) {
+            let _ = self.reached.send(());
+            let _ = self
+                .go
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(60));
+        }
+    }
+    const T: Duration = Duration::from_secs(20);
+
+    // ---------------------------------------------------------------- F3
+
+    /// A panic in the compaction build must not wedge compaction. After it, the next delete that finds the log due
+    /// starts another build, and the log is reclaimed.
+    fn f3(point: &'static str) {
+        let dir = temp_dir(&format!("f3-{}", point.replace(' ', "-")));
+        let (db, c) = fixture(&dir);
+        let builds = Arc::new(AtomicUsize::new(0));
+        let b = Arc::clone(&builds);
+        set_compaction_hook(&c, move |p| {
+            if p == "build snapshot" {
+                b.fetch_add(1, Ordering::SeqCst);
+            }
+            if p == point && b.load(Ordering::SeqCst) == 1 {
+                b.fetch_add(100, Ordering::SeqCst); // fire once
+                panic!("injected panic in the compaction build at {point}");
+            }
+        });
+        c.delete_many(&(0..6000).collect::<Vec<u64>>()).unwrap();
+        c.wait_for_compaction(); // joins the thread; its panic is swallowed by join()
+        let running = c.compaction.lock().unwrap().running;
+        let tmp_left = tmp_left(&dir);
+        eprintln!("[{point}] after the panic: running={running} temp_log_left={tmp_left}");
+
+        // More deletes while the log is still due.
+        c.delete_many(&(6000..6100).collect::<Vec<u64>>()).unwrap();
+        c.wait_for_compaction();
+        thread::sleep(Duration::from_millis(500));
+        let rows = c.state.read().unwrap().docs.row_count();
+        let started = builds.load(Ordering::SeqCst) % 100;
+        eprintln!(
+            "[{point}] after a later delete: builds_started={started} rows_in_memory={rows} (live 3900)"
+        );
+
+        // A reopen settles it.
+        drop(c);
+        drop(db);
+        let db = VectorDB::open(&dir).unwrap();
+        let c = db.get_collection("cp").unwrap();
+        c.delete(6100).unwrap();
+        let deadline = Instant::now() + T;
+        while c.compaction.lock().unwrap().running && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        c.wait_for_compaction();
+        let rows_after_reopen = c.state.read().unwrap().docs.row_count();
+        eprintln!(
+            "[{point}] after reopen and one delete: rows_in_memory={rows_after_reopen} (live 3899)"
+        );
+
+        assert!(
+            !running,
+            "[{point}] `running` is still true after the build thread panicked"
+        );
+        assert!(
+            started >= 2,
+            "[{point}] no second build started after the panic (builds={started})"
+        );
+        assert_eq!(
+            rows, 3900,
+            "[{point}] the log was never compacted: {rows} rows in memory"
+        );
+        assert!(!tmp_left, "[{point}] the temporary log was left behind");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn f3_panic_before_the_temp_log_exists() {
+        f3("build snapshot");
+    }
+
+    #[test]
+    fn f3_panic_after_the_temp_log_is_written() {
+        f3("build temp synced");
+    }
+
+    // ---------------------------------------------------------------- F4
+
+    /// Dropping the database waits for its compaction thread. The build is parked in the hook, and is released
+    /// after a delay from another thread. The drop must not return before the thread has ended, so the collection
+    /// (which the thread holds) is gone when the drop returns.
+    #[test]
+    fn database_drop_waits_for_the_compaction_thread() {
+        let dir = temp_dir("f4a");
+        let (db, c) = fixture(&dir);
+        let (g, reached, go) = gate();
+        let g2 = Arc::clone(&g);
+        set_compaction_hook(&c, move |p| {
+            if p == "build snapshot" {
+                g2.pass();
+            }
+        });
+        c.delete_many(&(0..6000).collect::<Vec<u64>>()).unwrap();
+        reached.recv_timeout(T).expect("the build never started");
+        let weak = Arc::downgrade(&c);
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            let _ = go.send(());
+        });
+        drop(c);
+        let started = std::time::Instant::now();
+        drop(db);
+        let waited = started.elapsed();
+        let alive = weak.upgrade().is_some();
+        release.join().unwrap();
+        eprintln!("VectorDB drop waited {waited:?} for the build thread");
+        assert!(
+            !alive,
+            "the database was dropped but its compaction thread still holds the collection"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The harmful interleaving. The old build thread has passed its closed check and waits before it writes its
+    /// temporary log. The database is dropped and reopened. The new instance compacts, and while its temporary log
+    /// is complete the old thread runs `File::create` on the same path and writes its older snapshot into it.
+    /// The new instance then renames that file over the log. Expected (correct) behaviour: the new instance's
+    /// state, in memory and after a reopen, is what it committed.
+    #[test]
+    fn f4_old_build_overwrites_the_new_instances_temporary_log() {
+        let dir = temp_dir("f4b");
+        let (db, c) = fixture(&dir);
+        let (old1, old1_reached, old1_go) = gate();
+        let (old2, old2_reached, old2_go) = gate();
+        let (o1, o2) = (Arc::clone(&old1), Arc::clone(&old2));
+        set_compaction_hook(&c, move |p| match p {
+            "build snapshot" => o1.pass(),
+            "build temp synced" => o2.pass(),
+            _ => {}
+        });
+        c.delete_many(&(0..6000).collect::<Vec<u64>>()).unwrap();
+        old1_reached
+            .recv_timeout(T)
+            .expect("the old build never started");
+        // Dropping the database waits for the old build, so the build is released while the drop runs. It then writes
+        // its temporary log and ends before the drop returns, so the new open cannot meet it.
+        let releaser = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            old1_go.send(()).unwrap();
+            old2_reached
+                .recv_timeout(T)
+                .expect("the old build never wrote its temporary log");
+            old2_go.send(()).unwrap();
+        });
+        drop(c);
+        drop(db);
+        releaser.join().unwrap();
+
+        // A new instance of the same directory, in the same process.
+        let db2 = VectorDB::open(&dir).unwrap();
+        let c2 = db2.get_collection("cp").unwrap();
+        let (new1, new1_reached, new1_go) = gate();
+        let n1 = Arc::clone(&new1);
+        set_compaction_hook(&c2, move |p| {
+            if p == "build replayed" {
+                n1.pass();
+            }
+        });
+        c2.delete(6000).unwrap(); // the log is due, so this starts the new instance's build
+        new1_reached
+            .recv_timeout(T)
+            .expect("the new build never reached its replay");
+
+        // Let the new build finish: catch-up, then the swap renames the temporary log over the log.
+        new1_go.send(()).unwrap();
+        let deadline = Instant::now() + T;
+        while c2.compaction.lock().unwrap().running && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let live_in_memory = c2.count().unwrap();
+        let get_6001 = c2.get(6001);
+        let get_6000 = c2.get(6000).map(|d| d.is_some());
+        let get_9999 = c2.get(9999);
+        eprintln!("new instance after its swap: count={live_in_memory} get(6000)={get_6000:?}");
+        eprintln!(
+            "get(6001)={:?}",
+            get_6001
+                .as_ref()
+                .map(|d| d.as_ref().map(|r| r.text.clone()))
+        );
+        eprintln!(
+            "get(9999)={:?}",
+            get_9999
+                .as_ref()
+                .map(|d| d.as_ref().map(|r| r.text.clone()))
+        );
+
+        // Finish the old thread.
+        drop(c2);
+        drop(db2);
+
+        let db3 = VectorDB::open(&dir);
+        match &db3 {
+            Ok(db3) => {
+                let c3 = db3.get_collection("cp").unwrap();
+                eprintln!(
+                    "reopened: count={} get(6000)={:?} report={:?}",
+                    c3.count().unwrap(),
+                    c3.get(6000).map(|d| d.is_some()),
+                    db3.recovery_report()
+                );
+            }
+            Err(e) => eprintln!("reopen failed: {e}"),
+        }
+        assert_eq!(live_in_memory, 3999);
+        assert!(!get_6000.unwrap(), "a deleted document is visible");
+        assert_eq!(get_6001.unwrap().unwrap().text, "doc 6001");
+        assert_eq!(get_9999.unwrap().unwrap().text, "doc 9999");
+        let db3 = db3.expect("the database reopens");
+        let c3 = db3.get_collection("cp").unwrap();
+        assert_eq!(c3.count().unwrap(), 3999, "after a reopen");
+        assert!(
+            c3.get(6000).unwrap().is_none(),
+            "a deleted document came back after a reopen"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    // ---------------------------------------------------------------- L2
+
+    fn index_file(dir: &Path, name: &str) -> PathBuf {
+        dir.join("vectors").join(format!("{name}.zvec"))
+    }
+
+    /// `drop_collection` closes a handle without flushing it. When the old handle is dropped later, it must not
+    /// write the index file of a collection that no longer exists.
+    #[test]
+    fn l2_a_dropped_collections_handle_does_not_recreate_its_index_file() {
+        let dir = temp_dir("l2a");
+        let db = VectorDB::open(&dir).unwrap();
+        let old = db.create_collection("a", Some(8), 4).unwrap();
+        for i in 1..=5u64 {
+            old.add(i, &axis(i as usize, 0.0), "old", vec![]).unwrap(); // unsynced adds
+        }
+        db.drop_collection("a").unwrap();
+        assert!(!index_file(&dir, "a").exists());
+        drop(old);
+        let exists = index_file(&dir, "a").exists();
+        eprintln!(
+            "index file of the dropped collection exists after the stale handle was dropped: {exists}"
+        );
+        assert!(
+            !exists,
+            "a closed handle wrote the index file of a dropped collection"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The same, after the name was used again: the stale handle must not touch the new collection's index file.
+    #[test]
+    fn l2_a_dropped_collections_handle_does_not_corrupt_the_new_collection() {
+        let dir = temp_dir("l2b");
+        let db = VectorDB::open(&dir).unwrap();
+        let old = db.create_collection("a", Some(8), 4).unwrap();
+        for i in 1..=5u64 {
+            old.add(i, &axis(i as usize, 0.0), "old", vec![]).unwrap();
+        }
+        db.drop_collection("a").unwrap();
+        let new = db.create_collection("a", Some(8), 4).unwrap();
+        let fresh: Vec<Record> = (1..=5u64)
+            .map(|i| Record {
+                id: i,
+                vector: axis(i as usize + 3, 0.0),
+                text: "new".into(),
+                metadata: vec![],
+            })
+            .collect();
+        new.add_many(&fresh).unwrap();
+        db.flush().unwrap();
+        let before = fs::read(index_file(&dir, "a")).unwrap();
+        drop(old); // the stale handle, dropped after the name was reused
+        let after = fs::read(index_file(&dir, "a")).unwrap();
+        eprintln!(
+            "index file bytes before={} after={} identical={}",
+            before.len(),
+            after.len(),
+            before == after
+        );
+        drop(new);
+        drop(db);
+        let reopened = VectorDB::open(&dir);
+        let verdict = match &reopened {
+            Ok(db) => {
+                let c = db.get_collection("a").unwrap();
+                let ok = (1..=5u64).all(|i| {
+                    c.search(&axis(i as usize + 3, 0.0), 1, None)
+                        .map(|h| h.first().map(|h| h.id) == Some(i))
+                        .unwrap_or(false)
+                });
+                format!(
+                    "opens; every vector finds its own id: {ok}; report={:?}",
+                    db.recovery_report()
+                )
+            }
+            Err(e) => format!("open fails: {e}"),
+        };
+        eprintln!("reopen: {verdict}");
+        assert_eq!(
+            before, after,
+            "a stale handle changed the new collection's index file"
+        );
+        assert!(reopened.is_ok(), "{verdict}");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A handle closed by the database drop window (emulated here with `close()` on an unflushed handle, which is the
+    /// state a failed flush or an add between the flush and the close leaves) must not write after the lock is
+    /// released and a new instance has opened, reconciled, and added its own data for the same ids.
+    #[test]
+    fn l2_a_closed_handle_does_not_write_after_a_new_open() {
+        let dir = temp_dir("l2c");
+        let db1 = VectorDB::open(&dir).unwrap();
+        let c1 = db1.create_collection("a", Some(8), 4).unwrap();
+        for i in 1..=5u64 {
+            c1.add(i, &axis(i as usize, 0.0), "old", vec![]).unwrap(); // unsynced
+        }
+        c1.close(); // emulation of the window / failed flush
+        drop(db1); // the lock is released; c1 is still alive (a Python handle)
+
+        let db2 = VectorDB::open(&dir).unwrap();
+        let c2 = db2.get_collection("a").unwrap();
+        let after_open = c2.count().unwrap();
+        for i in 1..=5u64 {
+            c2.add(i + 1000, &axis(i as usize + 3, 0.0), "new", vec![])
+                .ok();
+        }
+        db2.flush().unwrap();
+        let before = fs::read(index_file(&dir, "a")).unwrap();
+        drop(c1); // the stale write
+        let after = fs::read(index_file(&dir, "a")).unwrap();
+        eprintln!(
+            "db2 saw {after_open} docs after open; index bytes before={} after={} identical={}",
+            before.len(),
+            after.len(),
+            before == after
+        );
+        drop(c2);
+        drop(db2);
+        let reopened = VectorDB::open(&dir);
+        eprintln!(
+            "third open: {}",
+            match &reopened {
+                Ok(db) => format!("ok report={:?}", db.recovery_report()),
+                Err(e) => format!("fails: {e}"),
+            }
+        );
+        assert_eq!(
+            before, after,
+            "a closed handle changed the index file after a new open"
+        );
+        assert!(reopened.is_ok());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// F4, the committed-write variant. The new instance adds documents (synced, acknowledged) after the old build
+    /// took its snapshot and before the new build takes its own. The old thread's snapshot then replaces the new
+    /// build's temporary log, so the acknowledged documents are not in the log that the swap renames into place.
+    #[test]
+    fn f4_old_build_loses_an_acknowledged_write_of_the_new_instance() {
+        let dir = temp_dir("f4c");
+        let (db, c) = fixture(&dir);
+        let (old1, old1_reached, old1_go) = gate();
+        let (old2, old2_reached, old2_go) = gate();
+        let (o1, o2) = (Arc::clone(&old1), Arc::clone(&old2));
+        set_compaction_hook(&c, move |p| match p {
+            "build snapshot" => o1.pass(),
+            "build temp synced" => o2.pass(),
+            _ => {}
+        });
+        c.delete_many(&(0..6000).collect::<Vec<u64>>()).unwrap();
+        old1_reached
+            .recv_timeout(T)
+            .expect("the old build never started");
+        // Dropping the database waits for the old build, so the build is released while the drop runs. It then writes
+        // its temporary log and ends before the drop returns, so the new open cannot meet it.
+        let releaser = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            old1_go.send(()).unwrap();
+            old2_reached
+                .recv_timeout(T)
+                .expect("the old build never wrote its temporary log");
+            old2_go.send(()).unwrap();
+        });
+        drop(c);
+        drop(db);
+        releaser.join().unwrap();
+
+        let db2 = VectorDB::open(&dir).unwrap();
+        let c2 = db2.get_collection("cp").unwrap();
+        let fresh: Vec<Record> = (20_000..20_003u64)
+            .map(|i| Record {
+                id: i,
+                vector: axis(i as usize, 0.5),
+                text: format!("fresh {i}"),
+                metadata: vec![],
+            })
+            .collect();
+        c2.add_many(&fresh).unwrap(); // acknowledged: index and log are synced
+        let (new1, new1_reached, new1_go) = gate();
+        let n1 = Arc::clone(&new1);
+        set_compaction_hook(&c2, move |p| {
+            if p == "build replayed" {
+                n1.pass();
+            }
+        });
+        c2.delete(6000).unwrap(); // due, so the new build starts and snapshots after the add
+        new1_reached
+            .recv_timeout(T)
+            .expect("the new build never reached its replay");
+        new1_go.send(()).unwrap();
+        let deadline = Instant::now() + T;
+        while c2.compaction.lock().unwrap().running && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let in_memory: Vec<String> = (20_000..20_003u64)
+            .map(|i| match c2.get(i) {
+                Ok(Some(r)) => r.text,
+                Ok(None) => "<none>".into(),
+                Err(e) => format!("<error {e}>"),
+            })
+            .collect();
+        eprintln!(
+            "new instance after its swap, acknowledged ids 20000..20002 read as: {in_memory:?}"
+        );
+        drop(c2);
+        drop(db2);
+        let db3 = VectorDB::open(&dir);
+        let after: Vec<String> = match &db3 {
+            Ok(db3) => {
+                let c3 = db3.get_collection("cp").unwrap();
+                eprintln!(
+                    "reopened: count={} report={:?}",
+                    c3.count().unwrap(),
+                    db3.recovery_report()
+                );
+                (20_000..20_003u64)
+                    .map(|i| match c3.get(i) {
+                        Ok(Some(r)) => r.text,
+                        Ok(None) => "<none>".into(),
+                        Err(e) => format!("<error {e}>"),
+                    })
+                    .collect()
+            }
+            Err(e) => vec![format!("reopen failed: {e}")],
+        };
+        eprintln!("after a reopen, ids 20000..20002 read as: {after:?}");
+        let want: Vec<String> = (20_000..20_003u64).map(|i| format!("fresh {i}")).collect();
+        assert_eq!(in_memory, want, "in memory, after the swap");
+        assert_eq!(after, want, "after a reopen: an acknowledged write is gone");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// L2, the other order: the stale handle is dropped after the new instance opened and before it synced anything.
+    #[test]
+    fn l2_a_stale_sync_before_the_new_instances_first_sync() {
+        let dir = temp_dir("l2d");
+        let db1 = VectorDB::open(&dir).unwrap();
+        let c1 = db1.create_collection("a", Some(8), 4).unwrap();
+        for i in 1..=5u64 {
+            c1.add(i, &axis(i as usize, 0.0), "old", vec![]).unwrap();
+        }
+        c1.close();
+        drop(db1);
+        let db2 = VectorDB::open(&dir).unwrap();
+        let c2 = db2.get_collection("a").unwrap();
+        let before = fs::read(index_file(&dir, "a")).unwrap();
+        drop(c1); // stale sync, before db2 wrote anything
+        let after = fs::read(index_file(&dir, "a")).unwrap();
+        eprintln!(
+            "stale sync before first new sync: bytes {} -> {} identical={}",
+            before.len(),
+            after.len(),
+            before == after
+        );
+        let fresh: Vec<Record> = (1..=5u64)
+            .map(|i| Record {
+                id: i + 1000,
+                vector: axis(i as usize + 3, 0.0),
+                text: "new".into(),
+                metadata: vec![],
+            })
+            .collect();
+        let added = c2.add_many(&fresh);
+        eprintln!("new instance add_many after the stale sync: {added:?}");
+        drop(c2);
+        drop(db2);
+        let db3 = VectorDB::open(&dir);
+        let verdict = match &db3 {
+            Ok(db) => {
+                let c = db.get_collection("a").unwrap();
+                let ok = (1..=5u64).all(|i| {
+                    c.search(&axis(i as usize + 3, 0.0), 1, None)
+                        .map(|h| h.first().map(|h| h.id) == Some(i + 1000))
+                        .unwrap_or(false)
+                });
+                format!(
+                    "opens; count={} each new vector finds its id: {ok}; report={:?}",
+                    c.count().unwrap(),
+                    db.recovery_report()
+                )
+            }
+            Err(e) => format!("fails: {e}"),
+        };
+        eprintln!("third open: {verdict}");
+        assert!(added.is_ok());
+        assert!(db3.is_ok(), "{verdict}");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// L2, lazy re-creation: the new collection has no index file until its first add, so the stale handle's
+    /// drop writes one with the old collection's vectors. The new collection's first sync must still work, and a
+    /// reopen must see only the new collection's vectors.
+    #[test]
+    fn l2_a_stale_file_for_a_lazy_new_collection() {
+        let dir = temp_dir("l2e");
+        let db = VectorDB::open(&dir).unwrap();
+        let old = db.create_collection("a", Some(8), 4).unwrap();
+        for i in 1..=5u64 {
+            old.add(i, &axis(i as usize, 0.0), "old", vec![]).unwrap();
+        }
+        db.drop_collection("a").unwrap();
+        let new = db.create_collection("a", None, 4).unwrap(); // lazy: no index file yet
+        assert!(!index_file(&dir, "a").exists());
+        drop(old); // stale write creates the file with the OLD vectors
+        eprintln!(
+            "stale file exists for the new lazy collection: {}",
+            index_file(&dir, "a").exists()
+        );
+        let fresh: Vec<Record> = (1..=5u64)
+            .map(|i| Record {
+                id: i,
+                vector: axis(i as usize + 3, 0.0),
+                text: "new".into(),
+                metadata: vec![],
+            })
+            .collect();
+        let added = new.add_many(&fresh); // first sync of the new collection
+        eprintln!("new collection's first add_many: {added:?}");
+        drop(new);
+        drop(db);
+        let reopened = VectorDB::open(&dir);
+        let verdict = match &reopened {
+            Ok(db) => {
+                let c = db.get_collection("a").unwrap();
+                let ok = (1..=5u64).all(|i| {
+                    c.search(&axis(i as usize + 3, 0.0), 1, None)
+                        .map(|h| h.first().map(|h| h.id) == Some(i))
+                        .unwrap_or(false)
+                });
+                format!(
+                    "opens; count={} each new vector finds its id: {ok}; report={:?}",
+                    c.count().unwrap(),
+                    db.recovery_report()
+                )
+            }
+            Err(e) => format!("fails: {e}"),
+        };
+        eprintln!("reopen: {verdict}");
+        assert!(
+            added.is_ok(),
+            "the new collection could not write its first sync: {added:?}"
+        );
+        assert!(reopened.is_ok(), "{verdict}");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// L2, dimension leak: a lazy new collection (dimension taken from its first add) is reopened before its first add,
+    /// after the stale handle wrote a dimension-8 index file. The first add of dimension-16 vectors must work.
+    #[test]
+    fn l2_a_stale_file_fixes_the_dimension_of_a_lazy_new_collection() {
+        let dir = temp_dir("l2f");
+        let db = VectorDB::open(&dir).unwrap();
+        let old = db.create_collection("a", Some(8), 4).unwrap();
+        for i in 1..=5u64 {
+            old.add(i, &axis(i as usize, 0.0), "old", vec![]).unwrap();
+        }
+        db.drop_collection("a").unwrap();
+        let _new = db.create_collection("a", None, 4).unwrap();
+        drop(old); // stale write: dimension-8 file with five vectors
+        drop(_new);
+        drop(db);
+        let db = VectorDB::open(&dir).unwrap();
+        eprintln!("reopen report: {:?}", db.recovery_report());
+        let c = db.get_collection("a").unwrap();
+        let v16: Vec<f32> = (0..16).map(|i| i as f32).collect();
+        let r = c.add(1, &v16, "sixteen", vec![]);
+        eprintln!(
+            "first add of a 16-dimensional vector: {r:?}; dimension now {:?}",
+            c.dimension()
+        );
+        assert!(
+            r.is_ok(),
+            "the stale file fixed the new collection's dimension: {r:?}"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod thread_robustness_tests {
+    use super::*;
+    use crate::database::VectorDB;
+    use std::fs;
+    use std::sync::mpsc;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("zenar-thread-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// Collection "cp" with 10,000 documents, flushed.
+    fn fixture(dir: &Path) -> (VectorDB, Arc<Collection>) {
+        let db = VectorDB::open(dir).unwrap();
+        let c = db.create_collection("cp", Some(8), 4).unwrap();
+        let records: Vec<Record> = (0..10_000u64)
+            .map(|i| Record {
+                id: i,
+                vector: vec![0.1 + (i % 50) as f32 * 0.01; 8],
+                text: format!("doc {i}"),
+                metadata: vec![],
+            })
+            .collect();
+        for chunk in records.chunks(1000) {
+            c.add_many(chunk).unwrap();
+        }
+        db.flush().unwrap();
+        (db, c)
+    }
+
+    /// M1. The slot says a compaction runs, and no thread exists to end it. Dropping the database must return. Before
+    /// the bound on the wait in `shutdown_compaction`, this drop never returned.
+    #[test]
+    fn a_running_flag_without_a_thread_does_not_hang_the_drop() {
+        let dir = temp_dir("m1-hang");
+        let (db, c) = fixture(&dir);
+        c.compaction.lock().unwrap().running = true;
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || {
+            drop(c);
+            drop(db);
+            let _ = done.send(());
+        });
+        finished
+            .recv_timeout(Duration::from_secs(15))
+            .expect("dropping the database hung on a running flag with no thread");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// M1. The OS refuses the compaction thread. The flag must be cleared, so the next delete starts a compaction and
+    /// it completes.
+    #[test]
+    fn a_refused_compaction_thread_clears_running_and_the_next_delete_compacts() {
+        let dir = temp_dir("m1-spawn");
+        let (db, c) = fixture(&dir);
+        let log = dir.join("docs").join("cp.zdocs");
+        c.core.fail_next_spawn.store(true, Ordering::SeqCst);
+        c.delete_many(&(0..6000).collect::<Vec<u64>>()).unwrap();
+        assert!(
+            !c.compaction.lock().unwrap().running,
+            "a refused thread left `running` set"
+        );
+        assert_eq!(c.count().unwrap(), 4000);
+        let before = fs::metadata(&log).unwrap().len();
+
+        c.delete(6000).unwrap();
+        loop {
+            c.wait_for_compaction();
+            if !c.compaction.lock().unwrap().running {
+                break;
+            }
+        }
+        let after = fs::metadata(&log).unwrap().len();
+        assert!(
+            after < before,
+            "the next delete did not compact: {before} -> {after}"
+        );
+        assert_eq!(c.count().unwrap(), 3999);
+        drop(c);
+        drop(db);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// L2. Each build's temporary name is distinct, and keeps the prefix that opening removes.
+    #[test]
+    fn unique_compaction_temp_names_are_distinct_and_keep_the_prefix() {
+        let log = Path::new("/some/root/docs/cp.zdocs");
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..1000 {
+            let temp = unique_compaction_temp(log);
+            let name = temp.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(name.starts_with("cp.log.compact."), "{name}");
+            assert!(
+                name["cp.log.compact.".len()..]
+                    .split_once('-')
+                    .is_some_and(|(pid, seq)| {
+                        pid.parse::<u32>().is_ok() && seq.parse::<u64>().is_ok()
+                    }),
+                "{name}"
+            );
+            assert!(seen.insert(name), "two builds would share a temporary name");
+        }
     }
 }

@@ -650,7 +650,12 @@ impl PyCollection {
 
     /// Top-`top_k` search. `filter=` takes a `field` expression; keyword
     /// arguments are equality conditions ANDed together. The two are mutually exclusive.
-    #[pyo3(signature = (vector, top_k=None, filter=None, **kwargs))]
+    // `top_k=None` still parses, so an explicit None is accepted and means the default (10). The text
+    // signature shows the effective default, so inspect and the stub report 10, not None.
+    #[pyo3(
+        signature = (vector, top_k=None, filter=None, **kwargs),
+        text_signature = "($self, vector, top_k=10, filter=None, **kwargs)"
+    )]
     fn search<'py>(
         &self,
         py: Python<'py>,
@@ -754,7 +759,11 @@ impl PyVectorDB {
         })
     }
 
-    #[pyo3(signature = (name, dimension=None, bit_width=None))]
+    // `bit_width=None` still parses, so an explicit None is accepted and means the default (4).
+    #[pyo3(
+        signature = (name, dimension=None, bit_width=None),
+        text_signature = "($self, name, dimension=None, bit_width=4)"
+    )]
     fn create_collection(
         &self,
         py: Python<'_>,
@@ -867,6 +876,57 @@ fn report_to_py<'py>(py: Python<'py>, r: core::RecoveryReport) -> PyResult<Bound
     Ok(d)
 }
 
+/// Removes what opening refuses, for a closed database. Writes a quarantine first, then removes exactly what the
+/// quarantine lists. Returns a dict with `collection`, `documents_removed`, `vectors_removed` and `quarantine`
+/// (the quarantine directory, or `None` when nothing was removed). Safe to run again after an interruption.
+/// Not run by `VectorDB`; see the Rust `repair_collection` for the full contract.
+#[pyfunction]
+fn repair_collection<'py>(py: Python<'py>, path: &str, name: &str) -> PyResult<Bound<'py, PyDict>> {
+    let path = path.to_string();
+    let name = name.to_string();
+    let report = guarded(py, move || core::repair_collection(&path, &name))?;
+    let d = PyDict::new(py);
+    d.set_item("collection", report.collection)?;
+    d.set_item("documents_removed", report.documents_removed)?;
+    d.set_item("vectors_removed", report.vectors_removed)?;
+    d.set_item(
+        "quarantine",
+        report.quarantine.map(|p| p.display().to_string()),
+    )?;
+    Ok(d)
+}
+
+/// Reads a quarantine directory written by `repair_collection`. Returns a dict with `collection`, `documents`
+/// (each a dict with `id`, `text` and `metadata`), `vectors`, `index_snapshot` and `log_tail`. The two paths are
+/// `None` when the quarantine holds no such file.
+#[pyfunction]
+fn read_quarantine<'py>(py: Python<'py>, dir: &str) -> PyResult<Bound<'py, PyDict>> {
+    let dir = dir.to_string();
+    let q = guarded(py, move || core::read_quarantine(&dir))?;
+    let documents = PyList::empty(py);
+    for doc in q.documents {
+        let entry = PyDict::new(py);
+        entry.set_item("id", doc.id)?;
+        entry.set_item("text", doc.text)?;
+        let metadata = PyDict::new(py);
+        for (key, value) in &doc.metadata {
+            metadata.set_item(key, json_to_py(py, value)?)?;
+        }
+        entry.set_item("metadata", metadata)?;
+        documents.append(entry)?;
+    }
+    let d = PyDict::new(py);
+    d.set_item("collection", q.collection)?;
+    d.set_item("documents", documents)?;
+    d.set_item("vectors", q.vectors)?;
+    d.set_item(
+        "index_snapshot",
+        q.index_snapshot.map(|p| p.display().to_string()),
+    )?;
+    d.set_item("log_tail", q.log_tail.map(|p| p.display().to_string()))?;
+    Ok(d)
+}
+
 /// Test hook: raises a panic inside a guarded core call, to verify that a
 /// panic becomes a Python exception instead of aborting the process. Built only with `test-hooks`.
 #[cfg(feature = "test-hooks")]
@@ -938,6 +998,8 @@ fn _zenar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add("PersistenceError", m.py().get_type::<PersistenceError>())?;
     m.add("RecoveryError", m.py().get_type::<RecoveryError>())?;
+    m.add_function(wrap_pyfunction!(repair_collection, m)?)?;
+    m.add_function(wrap_pyfunction!(read_quarantine, m)?)?;
     #[cfg(feature = "test-hooks")]
     m.add_function(wrap_pyfunction!(_panic_for_test, m)?)?;
     Ok(())

@@ -12,29 +12,31 @@ Hit: TypeAlias = dict[str, Any]
 Document: TypeAlias = dict[str, Any]
 
 __all__ = [
-    "VectorDB",
     "Collection",
-    "Filter",
-    "Field",
-    "FieldNamespace",
-    "field",
-    "ZenarError",
-    "CollectionNotFoundError",
-    "CollectionClosedError",
     "CollectionAlreadyExistsError",
-    "InvalidCollectionNameError",
+    "CollectionClosedError",
+    "CollectionNotFoundError",
+    "DatabaseLockedError",
     "DimensionMismatchError",
     "DuplicateIdError",
-    "VectorNotFoundError",
-    "InvalidVectorError",
-    "InvalidMetadataError",
-    "InvalidFilterError",
+    "Field",
+    "FieldNamespace",
+    "Filter",
     "InvalidArgumentError",
-    "DatabaseLockedError",
-    "VectorStoreError",
+    "InvalidCollectionNameError",
+    "InvalidFilterError",
+    "InvalidMetadataError",
+    "InvalidVectorError",
     "MetadataStoreError",
     "PersistenceError",
     "RecoveryError",
+    "VectorDB",
+    "VectorNotFoundError",
+    "VectorStoreError",
+    "ZenarError",
+    "field",
+    "read_quarantine",
+    "repair_collection",
 ]
 
 class ZenarError(Exception): ...
@@ -57,11 +59,11 @@ class RecoveryError(ZenarError): ...
 
 @final
 class Filter:
-    def __and__(self, other: "Filter", /) -> "Filter": ...
-    def __rand__(self, other: "Filter", /) -> "Filter": ...
-    def __or__(self, other: "Filter", /) -> "Filter": ...
-    def __ror__(self, other: "Filter", /) -> "Filter": ...
-    def __invert__(self) -> "Filter": ...
+    def __and__(self, other: Filter, /) -> Filter: ...
+    def __rand__(self, other: Filter, /) -> Filter: ...
+    def __or__(self, other: Filter, /) -> Filter: ...
+    def __ror__(self, other: Filter, /) -> Filter: ...
+    def __invert__(self) -> Filter: ...
     def __bool__(self) -> Literal[False]: ...
 
 @final
@@ -116,19 +118,19 @@ class Collection:
     def search(
         self,
         vector: Vector,
-        top_k: int | None = None,
+        top_k: int | None = 10,
         filter: Filter | None = None,
-        **equality: str | int | float | bool | datetime.datetime,
+        **equality: str | float | bool | datetime.datetime,
     ) -> list[Hit]: ...
 
 @final
 class VectorDB:
-    def __new__(cls, path: str | None = None, durable: bool = False) -> "VectorDB": ...
+    def __new__(cls, path: str | None = None, durable: bool = False) -> VectorDB: ...
     def create_collection(
         self,
         name: str,
         dimension: int | None = None,
-        bit_width: Literal[2, 3, 4] | None = None,
+        bit_width: Literal[2, 3, 4] | None = 4,
     ) -> Collection: ...
     def get_collection(self, name: str) -> Collection: ...
     def list_collections(self) -> list[str]: ...
@@ -138,8 +140,20 @@ class VectorDB:
     def stats(self) -> dict[str, Any]: ...
     def flush(self) -> None: ...
     def close(self) -> None: ...
-    def __enter__(self) -> "VectorDB": ...
+    def __enter__(self) -> VectorDB: ...
     def __exit__(
         self, _exc_type: object = None, _exc: object = None, _tb: object = None
     ) -> Literal[False]: ...
 
+def repair_collection(path: str, name: str) -> dict[str, Any]:
+    """Removes what opening refuses, for a closed database. Writes a quarantine first.
+
+    Returns `collection`, `documents_removed`, `vectors_removed` and `quarantine` (the directory, or None).
+    Only for a database that no other handle has open. Run it again after an interruption.
+    """
+
+def read_quarantine(dir: str) -> dict[str, Any]:
+    """Reads a quarantine written by `repair_collection`.
+
+    Returns `collection`, `documents` (each with `id`, `text`, `metadata`), `vectors`, `index_snapshot` and `log_tail`.
+    """

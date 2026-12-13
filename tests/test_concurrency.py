@@ -32,7 +32,7 @@ def test_concurrent_writers_all_commit_and_survive_reopen(tmp_path):
                         for i in ids
                     ]
                     assert c.add_many(records) == 10
-        except Exception as e:  # collected for the main thread
+        except Exception as e:  # noqa: BLE001 - collected for the main thread; the asserts above raise AssertionError, which a narrower type would drop
             errors.append(e)
 
     threads = [threading.Thread(target=writer, args=(w,)) for w in range(4)]
@@ -74,7 +74,7 @@ def test_search_during_concurrent_writes_returns_committed_results(tmp_path):
                     {"id": i, "vector": vector(i), "text": "w", "metadata": {}} for i in ids
                 ])
                 b += 1
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - collected for the main thread; a narrower type would drop test asserts
             errors.append(e)
 
     def reader():
@@ -86,7 +86,7 @@ def test_search_during_concurrent_writes_returns_committed_results(tmp_path):
                 assert len({h["id"] for h in hits}) == len(hits)
                 for h in hits:
                     assert c.get(h["id"]) is not None
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - collected for the main thread; a narrower type would drop test asserts
             errors.append(e)
 
     writers = [threading.Thread(target=writer, args=(w,)) for w in range(3)]

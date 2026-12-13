@@ -3,7 +3,7 @@
 All notable changes to Zenar. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/) while it is pre-1.0.
 
-## Unreleased
+## 0.3.0 (unreleased)
 
 ### Added
 - `Collection::set_lock_trace` and `take_lock_trace` record every exclusive hold of the collection lock: the operation,
@@ -14,13 +14,60 @@ project follows [semantic versioning](https://semver.org/) while it is pre-1.0.
   structure is dropped at the swap, filtered search is the same during the build and after it, and a random run with
   compactions agrees with a reference model. A Python test kills a process during a compaction and checks the reopened
   database.
+- `repair_collection(path, name)` removes what opening refuses, for a closed database. It writes a quarantine first: the
+  index file as it was, byte for byte, and a manifest with each removed document's text and metadata. Each repair step
+  is interruption-safe, and a repeated repair finishes the job. `read_quarantine(dir)` reads a quarantine back. Both are
+  available in Rust and Python (`zenar.repair_collection(path, name)`, `zenar.read_quarantine(dir)`), and return dicts.
+- Fixed: a group of adds that was synced is now recorded as durable before it is acknowledged. Before, a corrupt length
+  in that group could be read as a torn tail, and its acknowledged documents were truncated on open without an error.
+  Now such an open is refused. Cost: `add_many` (and durable adds) make one extra catalog write per group; in a
+  sequential benchmark of 200 batches of 50 vectors (dimension 384, release build) a batch went from 8.5 ms to 17.2 ms.
 
 ### Fixed
+- If the OS refused a compaction thread, the database's next delete panicked, and the running flag stayed set. Closing
+  the database then waited for a thread that did not exist, and never returned. The thread is now started with a
+  spawn that reports the error: a refused thread clears the flag, and the next delete tries again. The wait on close
+  gives up after five seconds when the flag is set with no thread.
+- The torn tail that opening quarantines is streamed in chunks of at most 64 KiB. Before, the whole tail was read into
+  one buffer, which for a length field inflated past the end of the file could be the rest of the log.
+- A panic in a background compaction left its running flag set, so no later delete started another compaction. The log
+  then grew without bound, and the build's temporary log stayed behind. The flag is now cleared on unwind, and the
+  temporary log is removed.
+- Closing a database no longer leaves its compaction thread running. A build could outlive the database, and its
+  collection, and then write its temporary log into a directory that a newer open was using. The database now stops and
+  waits for its build threads when it is dropped, and dropping a collection does the same before it removes the files.
+  A build that is still replaying fails at its next check of the collection state.
+- Each compaction build has its own temporary log name, `<name>.log.compact.<pid>-<seq>`. Opening removes every
+  temporary log of a collection. Two builds, or a build and a later open, can no longer write the same file.
+- A collection handle that outlives its database no longer writes on drop. Dropping it used to sync the index file
+  from its old in-memory state, and a newer open's index could be overwritten by it. Its catalog write had the same
+  effect: it could rewrite the whole `catalog.json` from a stale copy, which dropped a field added through the newer
+  open, or wrote lengths that broke a collection recreated under the same name.
+- `repair_collection` now writes its quarantine before anything else changes. Before, it settled a compaction, dropped a
+  stale catalog temporary and truncated the torn tail first. The torn tail is kept in the quarantine
+  (`log-tail.bin`), and the `quarantine/` directory entry is synced when it is created.
+- The invalid-dimension message now states the rule that is applied: positive, and at most 16384 once rounded up to a
+  multiple of 8. It said "a positive multiple of 8", which implied that 3 was refused. The check always accepted 3; only
+  the message was wrong.
+- `rebuild(name)` could silently drop an acknowledged write made by a concurrent `add` or `add_many`. It ran while the
+  add's log was syncing with the lock released, saw the add's vectors as strays and removed them, and the add then
+  returned success. The write is now queued behind the adds in flight, so the vectors of a group are never removed.
 - A failed compaction no longer starts another build by itself. The check that a finished build may be due again ran after
   a failed swap too, so while the threshold stayed crossed a failing swap started a new build. It now runs only after a
   successful swap, and the next delete starts the next attempt.
 
 ### Changed
+- **Opening refuses more, and may now refuse a database that opened before.** A committed document with no vector, a
+  vector whose committed delete is still in the index, and orphan vectors beyond the count the catalog allows, used to be
+  removed silently on open. They now fail the open with `RecoveryError`, which names the collection, the files, the counts
+  and up to five ids, and changes no file. Remove them with `repair_collection`, after a backup. The most common cause is
+  a delete that crashed between its index sync and its tombstone: that delete used to finish on reopen, and now refuses.
+  Interrupted adds (the tail past the committed lengths) are still removed on open, as before.
+- `rebuild(name)` no longer repairs. It checks the collection, and refuses any mismatch without removing anything.
+- A clean close (`drop` of the database or of a collection) records the lengths it synced, so the next open counts those
+  documents as committed. Before, it recorded nothing, so documents synced by a close were tail until the next flush.
+- Opening now checks every collection before it changes any file, so a refused open leaves all of them as they were.
+  A stale `catalog.json.tmp` is removed only after every check passes.
 - Writers have preference for the state lock. A writer announces itself before it waits for the lock, and new readers
   wait at that point, so one continuous reader no longer starves writers. With one reader and a continuous writer the
   writer went from about 1 batch per second to about 116, and the background swap now runs during the load. Reader

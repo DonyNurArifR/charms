@@ -8,9 +8,9 @@ import time
 
 import numpy as np
 import pytest
-
 import zenar
-from zenar import VectorDB, field as f
+from zenar import VectorDB
+from zenar import field as f
 
 
 @pytest.fixture
@@ -204,9 +204,8 @@ def test_persistence_across_handles(tmp_path):
 
 def test_second_handle_is_locked(tmp_path):
     path = str(tmp_path / "locked")
-    with VectorDB(path):
-        with pytest.raises(zenar.DatabaseLockedError):
-            VectorDB(path)
+    with VectorDB(path), pytest.raises(zenar.DatabaseLockedError):
+        VectorDB(path)
 
 
 def test_calibrate_and_bit_width(db):

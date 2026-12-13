@@ -11,6 +11,7 @@ pub mod docstore;
 pub mod error;
 pub mod filter;
 pub mod names;
+mod recovery;
 pub mod storage;
 pub mod value;
 
@@ -26,4 +27,7 @@ pub use docstore::{DocumentRow, FieldStats};
 pub use error::ZenarError;
 pub use filter::Filter;
 pub use names::validate_collection_name;
+pub use recovery::{
+    Quarantine, QuarantinedDocument, RepairReport, read_quarantine, repair_collection,
+};
 pub use value::{FieldKind, MetaValue};

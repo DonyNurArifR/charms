@@ -9,10 +9,10 @@
 """
 
 from ._zenar import (
+    Collection,
     CollectionAlreadyExistsError,
     CollectionClosedError,
     CollectionNotFoundError,
-    Collection,
     DatabaseLockedError,
     DimensionMismatchError,
     DuplicateIdError,
@@ -29,6 +29,8 @@ from ._zenar import (
     VectorStoreError,
     ZenarError,
     field,
+    read_quarantine,
+    repair_collection,
 )
 
 __all__ = [
@@ -52,6 +54,8 @@ __all__ = [
     "VectorStoreError",
     "ZenarError",
     "field",
+    "read_quarantine",
+    "repair_collection",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

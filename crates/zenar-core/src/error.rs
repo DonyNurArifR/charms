@@ -19,7 +19,10 @@ pub enum ZenarError {
     #[error("dimension mismatch: expected {expected}, got {actual}")]
     DimensionMismatch { expected: usize, actual: usize },
 
-    #[error("invalid dimension {0}: must be a positive multiple of 8, at most 16384")]
+    // 16384 is turbovec's MAX_DIM (storage.rs, validate_dimension).
+    #[error(
+        "invalid dimension {0}: must be positive, and at most 16384 once rounded up to a multiple of 8"
+    )]
     InvalidDimension(usize),
 
     #[error("invalid vector: {0}")]

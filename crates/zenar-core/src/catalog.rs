@@ -100,8 +100,6 @@ impl Catalog {
         } else {
             BTreeMap::new()
         };
-        // A temporary catalog left by an interrupted write is never the catalog: remove it.
-        let _ = fs::remove_file(path.with_extension("json.tmp"));
         Ok(Self {
             path: path.to_path_buf(),
             entries: Mutex::new(entries),
@@ -116,6 +114,12 @@ impl Catalog {
         self.entries
             .lock()
             .map_err(|_| ZenarError::PersistenceError("catalog lock poisoned".into()))
+    }
+
+    /// Removes a temporary catalog left by an interrupted write. It is never the catalog. Opening does this
+    /// only after every collection has passed its checks, so a refused open removes nothing.
+    pub fn clear_stale_temp(&self) {
+        let _ = fs::remove_file(self.path.with_extension("json.tmp"));
     }
 
     pub fn get(&self, name: &str) -> Result<Option<Entry>, ZenarError> {
