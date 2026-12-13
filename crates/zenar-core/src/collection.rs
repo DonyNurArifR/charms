@@ -5768,6 +5768,9 @@ mod admission_tests {
         let stop = Arc::new(AtomicBool::new(false));
         let (cr, sr) = (Arc::clone(&c), Arc::clone(&stop));
         let (reads_tx, reads_rx) = mpsc::channel();
+        // Counts the reader's completed reads, so the writer can wait until the reader is really running.
+        let progress = Arc::new(AtomicU64::new(0));
+        let pr = Arc::clone(&progress);
         let reader = thread::spawn(move || {
             let mut reads = 0u64;
             while !sr.load(Ordering::SeqCst) {
@@ -5775,9 +5778,20 @@ mod admission_tests {
                 std::hint::black_box(guard.docs.live_count());
                 drop(guard);
                 reads += 1;
+                pr.store(reads, Ordering::SeqCst);
             }
             let _ = reads_tx.send(reads);
         });
+        // On a loaded runner the writer could finish all its writes before the reader is first scheduled. Wait for
+        // the reader's first read, so the test checks starvation against a reader that is actually running.
+        let started = std::time::Instant::now();
+        while progress.load(Ordering::SeqCst) == 0 {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the reader never ran a read"
+            );
+            thread::yield_now();
+        }
         let (tx, rx) = mpsc::channel();
         let cw = Arc::clone(&c);
         let writer = thread::spawn(move || {

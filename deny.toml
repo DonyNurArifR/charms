@@ -7,6 +7,9 @@ ignore = [
     # turbovec -> statrs -> nalgebra -> simba. No safe upgrade exists. Remove when
     # turbovec moves off it.
     { id = "RUSTSEC-2024-0436", reason = "transitive via turbovec; no safe upgrade available" },
+    # `chrono` is unmaintained, not vulnerable, and has no patched release. Zenar uses it for timestamp metadata
+    # (MetaValue::Timestamp). Replacing it is a separate change; revisit when a maintained replacement is adopted.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; no safe upgrade; used for timestamp metadata" },
 ]
 
 [licenses]
