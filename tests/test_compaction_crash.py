@@ -73,6 +73,13 @@ def _run_until_killed(path):
     time.sleep(random.uniform(0.0, 0.03))
     proc.kill()
     proc.wait()
+    # The writer keeps flushing until the kill lands, so the lines after "deleted" were never read above. Count
+    # them now: the last complete "flushed" line is how many rows the writer had flushed when it died.
+    rest = proc.stdout.read()
+    for line in rest.split("\n")[:-1]:  # the last piece is empty, or a line cut off by the kill
+        if line.startswith("flushed"):
+            flushed = int(line.split()[1])
+    proc.stdout.close()
     return flushed
 
 
