@@ -210,7 +210,7 @@ The check compares each file with the lengths the catalog recorded as durable:
 - Duplicate ids in the log are refused with `RecoveryError`.
 - `rebuild(name)` refuses any mismatch. It does not repair.
 
-Explicit repair is a separate call (`repair_collection`, in the Rust core only; the Python binding does not expose it yet).
+Explicit repair is a separate call (`repair_collection`, in the Rust core and as `zenar.repair_collection` in Python).
 Before it removes anything, it writes a quarantine directory: a copy of every document and vector it will remove, with a
 manifest, both synced to disk. A repair that is interrupted can be run again. The second run removes only what is still
 present, and the quarantine keeps every removed item. Open never repairs committed damage on its own.

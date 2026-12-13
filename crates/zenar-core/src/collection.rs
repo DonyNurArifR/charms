@@ -764,7 +764,7 @@ impl Core {
             || state.unsynced + batch.added.len() >= SYNC_INTERVAL;
         if !needs_sync {
             state.unsynced += batch.added.len();
-            self.commit_batch(state, batch);
+            self.commit_batch(state, batch, Ok(()));
             return AddStep::Finished;
         }
 
@@ -795,7 +795,10 @@ impl Core {
         state.pending = 0;
         state.unsynced = 0;
         self.counters.record_sync_group(batch.members.len());
-        self.commit_batch(state, batch);
+        // The sync made this group durable, so record its lengths before any member is acknowledged. Without
+        // this, the group would count as tail on the next open, and a corrupt length could silently remove it (H2).
+        let durable = self.record_durable(state).map_err(|e| poison(state, e));
+        self.commit_batch(state, batch, durable);
     }
 
     /// Validates one add request and stages it into the batch. A request error leaves the batch as
@@ -867,8 +870,9 @@ impl Core {
 
     /// Makes a batch visible and finishes its members. The first vector of a collection fixes its
     /// dimension, which is recorded in the catalog. If that write fails, the batch is already visible,
-    /// so every member gets the error and may still be applied (docs/STORAGE.md).
-    fn commit_batch(&self, state: &mut State, batch: Batch) {
+    /// so every member gets the error and may still be applied (docs/STORAGE.md). `durable` is the
+    /// result of recording the lengths after the batch's sync; an error there also reaches every member.
+    fn commit_batch(&self, state: &mut State, batch: Batch, durable: Result<(), ZenarError>) {
         for staged in batch.staged {
             state.docs.commit(staged);
             state.committed_len = state.docs.log_len();
@@ -878,6 +882,7 @@ impl Core {
         } else {
             Ok(())
         };
+        let recorded = durable.and(recorded);
         for (req, count, _) in &batch.members {
             req.finish(match &recorded {
                 Ok(()) => Ok(*count),

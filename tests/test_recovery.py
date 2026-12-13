@@ -143,3 +143,45 @@ def test_unreadable_catalog_refuses_open_and_changes_nothing(tmp_path):
     with pytest.raises(zenar.RecoveryError, match="catalog is unreadable"):
         VectorDB(str(root))
     assert snapshot(root) == before
+
+
+def test_repair_from_python_quarantines_then_opens(tmp_path):
+    """M1: the repair is reachable from Python. It quarantines the document the index lost, then the database opens."""
+    root = tmp_path / "db"
+    db, a, _ = build_two_collections(root)
+    earlier_vectors = tmp_path / "a_one_vector.zvec"
+    shutil.copy(root / "vectors" / "a.zvec", earlier_vectors)
+    a.add(2, [0.0, 0.0, 1.0], "second", {"tenant": "B", "rank": 7})
+    db.flush()
+    db.close()
+    shutil.copy(earlier_vectors, root / "vectors" / "a.zvec")
+    with pytest.raises(zenar.RecoveryError):
+        VectorDB(str(root))
+
+    report = zenar.repair_collection(str(root), "a")
+
+    assert report["collection"] == "a"
+    assert report["documents_removed"] == [2]
+    assert report["quarantine"] is not None
+    quarantine = zenar.read_quarantine(report["quarantine"])
+    assert quarantine["collection"] == "a"
+    assert [d["id"] for d in quarantine["documents"]] == [2]
+    doc = quarantine["documents"][0]
+    assert doc["text"] == "second"
+    assert doc["metadata"] == {"tenant": "B", "rank": 7}
+    with VectorDB(str(root)) as reopened:
+        assert reopened.get_collection("a").count() == 1
+
+
+def test_repair_with_nothing_to_do_writes_no_quarantine(tmp_path):
+    root = tmp_path / "db"
+    db, _, _ = build_two_collections(root)
+    db.close()
+    before = snapshot(root)
+
+    report = zenar.repair_collection(str(root), "a")
+
+    assert report["documents_removed"] == []
+    assert report["vectors_removed"] == []
+    assert report["quarantine"] is None
+    assert snapshot(root) == before

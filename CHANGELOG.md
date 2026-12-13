@@ -3,7 +3,7 @@
 All notable changes to Zenar. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/) while it is pre-1.0.
 
-## Unreleased
+## 0.3.0 (unreleased)
 
 ### Added
 - `Collection::set_lock_trace` and `take_lock_trace` record every exclusive hold of the collection lock: the operation,
@@ -16,8 +16,12 @@ project follows [semantic versioning](https://semver.org/) while it is pre-1.0.
   database.
 - `repair_collection(path, name)` removes what opening refuses, for a closed database. It writes a quarantine first: the
   index file as it was, byte for byte, and a manifest with each removed document's text and metadata. Each repair step
-  is interruption-safe, and a repeated repair finishes the job. `read_quarantine(dir)` reads a quarantine back. Rust only.
-  The Python binding does not expose either function yet.
+  is interruption-safe, and a repeated repair finishes the job. `read_quarantine(dir)` reads a quarantine back. Both are
+  available in Rust and Python (`zenar.repair_collection(path, name)`, `zenar.read_quarantine(dir)`), and return dicts.
+- Fixed: a group of adds that was synced is now recorded as durable before it is acknowledged. Before, a corrupt length
+  in that group could be read as a torn tail, and its acknowledged documents were truncated on open without an error.
+  Now such an open is refused. Cost: `add_many` (and durable adds) make one extra catalog write per group; in a
+  sequential benchmark of 200 batches of 50 vectors (dimension 384, release build) a batch went from 8.5 ms to 17.2 ms.
 
 ### Fixed
 - If the OS refused a compaction thread, the database's next delete panicked, and the running flag stayed set. Closing

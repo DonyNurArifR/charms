@@ -1299,12 +1299,11 @@ mod review_regressions {
         fs::remove_dir_all(&dir).ok();
     }
 
-    /// R1/R6: the boundary between committed and tail is the catalog's last record (flush, close, delete), not the
-    /// last acknowledged write. `add_many` returns after both files are synced, and records nothing. An index
-    /// restored from before those adds (the same size as the recorded count) loses their vectors.
+    /// H2: `add_many` returns after both files are synced, so its documents are recorded as committed. An index
+    /// restored from before those adds is shorter than the recorded vector count, so opening must refuse it.
+    /// It must not open with those documents silently removed.
     #[test]
-    #[ignore = "owner decision (R1): acknowledged adds after the last flush; see docs/STORAGE.md"]
-    fn r1_acknowledged_adds_after_the_last_flush_are_silently_removed() {
+    fn h2_acknowledged_adds_after_the_last_flush_are_not_silently_removed() {
         let dir = temp_dir("r1");
         let image = temp_dir("r1-image");
         let db = VectorDB::open(&dir).unwrap();
@@ -1330,21 +1329,19 @@ mod review_regressions {
             }
             Err(e) => eprintln!("refused: {e}"),
         }
-        let db = opened.expect("expected a refusal or a clean open");
-        assert_eq!(
-            db.get_collection("c").unwrap().count().unwrap(),
-            8,
-            "acknowledged documents were removed silently"
+        assert!(
+            opened.is_err(),
+            "an index shorter than the synced vectors must refuse, not drop acknowledged documents"
         );
         fs::remove_dir_all(&dir).ok();
         fs::remove_dir_all(&image).ok();
     }
 
-    /// R1/R6: a corrupted length field in the lag region, large enough to run past the end of the file, reads as a
-    /// torn payload. Everything after it is truncated, including valid acknowledged records.
+    /// H2: a corrupted length field in a group that was already synced must not read as a torn tail. Each
+    /// `add_many` records its lengths, so the corrupted frame lies inside the recorded region and opening refuses.
+    /// Before the fix it read as a torn payload, and documents 4 to 6 were truncated without any error.
     #[test]
-    #[ignore = "owner decision (R1): acknowledged adds after the last flush; see docs/STORAGE.md"]
-    fn r1_a_corrupt_length_in_the_lag_region_truncates_later_acknowledged_records() {
+    fn h2_a_corrupt_length_in_a_synced_group_is_refused_not_truncated() {
         let dir = temp_dir("r1b");
         let image = temp_dir("r1b-image");
         let db = VectorDB::open(&dir).unwrap();
@@ -1373,11 +1370,9 @@ mod review_regressions {
             }
             Err(e) => eprintln!("refused: {e}"),
         }
-        let db = opened.expect("expected a refusal or a clean open");
-        assert_eq!(
-            db.get_collection("c").unwrap().count().unwrap(),
-            6,
-            "acknowledged documents 4, 5 and 6 were dropped"
+        assert!(
+            opened.is_err(),
+            "a corrupt frame inside the recorded length must refuse, not truncate documents 4 to 6"
         );
         fs::remove_dir_all(&dir).ok();
         fs::remove_dir_all(&image).ok();

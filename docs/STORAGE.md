@@ -270,6 +270,7 @@ applied. Retrying an add that was applied returns `DuplicateId`.
 ### Limits
 
 - Adds that were not synced are lost on a crash, by design. The default `Normal` syncs every 1000 adds.
+- A swapped id inside a valid, committed unit is not detected on open. Detecting it needs a per-document digest, which is a format change. V1 accepts this limit (review M2).
 - A vector index that is lost cannot be rebuilt from the log, because the log holds no vectors. Opening refuses, and the
   vectors have to be added again from the source data.
 - Each collection's index and log are checked against each other only on open. A file changed by another process while
@@ -279,9 +280,9 @@ applied. Retrying an add that was applied returns `DuplicateId`.
 
 | Operation | Durability |
 |---|---|
-| `add` | Synced every `SYNC_INTERVAL` (1000) adds. Adds since the last sync are lost on crash, and reconciliation removes what is left of them. |
+| `add` | Synced every `SYNC_INTERVAL` (1000) adds, and each sync records its lengths as durable. Adds after the last sync are unsynced: lost on crash, and reconciliation removes what is left of them. Such adds have no durable record yet, so a corrupt length among them is read as a torn tail. Call `flush()` to close that window. |
 | `add` with `durable=True` | Every add is synced before it returns. |
-| `add_many` | Synced before it returns. |
+| `add_many` | Synced before it returns, and its lengths are recorded as durable before it returns. Recovery treats a synced group as committed, so a corrupt frame inside it refuses the open. |
 | `delete` | The index sync and the log sync happen before it returns. |
 | `flush()` | Syncs the index file and the log of every collection. Every add made before `flush()` returns survives a process crash **and** a power loss. |
 | Clean close | Dropping the database flushes every collection, closes it, and waits for its compaction thread. Unsynced adds are synced, and their lengths recorded. A collection handle that outlives the database writes nothing when it is dropped: it was closed, and its files may belong to a newer open. |

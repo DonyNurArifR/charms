@@ -20,8 +20,8 @@ with VectorDB("./data") as db:                       # flushes and releases the 
 | `drop_collection(name)` | Deletes documents and the vector file. |
 | `rebuild(name)` | Checks one open collection: the log and the index must agree, with no interrupted tail. A mismatch raises `RecoveryError`, and nothing is removed. Queued behind writes already in flight, including an add still syncing its log. |
 | `recovery_report()` | Tail repairs made when the database was opened. |
-| `repair_collection(path, name)` (Rust only) | Removes what open refuses, for a closed database. Writes a quarantine first, then removes exactly what it lists. Returns `RepairReport`: the removed ids and the quarantine directory, or no quarantine when there was nothing to remove. |
-| `read_quarantine(dir)` (Rust only) | Reads a quarantine: the removed documents with their text and metadata, the removed vector ids, and the index file as it was before the repair. |
+| `repair_collection(path, name)` (Rust; Python as `zenar.repair_collection`, returning a dict) | Removes what open refuses, for a closed database. Writes a quarantine first, then removes exactly what it lists. Returns `RepairReport`: the removed ids and the quarantine directory, or no quarantine when there was nothing to remove. |
+| `read_quarantine(dir)` (Rust; Python as `zenar.read_quarantine`, returning a dict) | Reads a quarantine: the removed documents with their text and metadata, the removed vector ids, and the index file as it was before the repair. |
 | `stats()` | Per-collection row counts. |
 | `flush()` | Syncs the index and the document log of every collection. Every add made before it returns survives a process crash and a power loss. |
 | `close()` / `with` | Flushes and releases the lock. |

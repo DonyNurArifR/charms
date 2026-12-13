@@ -35,6 +35,8 @@ __all__ = [
     "VectorStoreError",
     "ZenarError",
     "field",
+    "read_quarantine",
+    "repair_collection",
 ]
 
 class ZenarError(Exception): ...
@@ -118,7 +120,7 @@ class Collection:
         vector: Vector,
         top_k: int | None = 10,
         filter: Filter | None = None,
-        **equality: str | int | float | bool | datetime.datetime,
+        **equality: str | float | bool | datetime.datetime,
     ) -> list[Hit]: ...
 
 @final
@@ -143,3 +145,15 @@ class VectorDB:
         self, _exc_type: object = None, _exc: object = None, _tb: object = None
     ) -> Literal[False]: ...
 
+def repair_collection(path: str, name: str) -> dict[str, Any]:
+    """Removes what opening refuses, for a closed database. Writes a quarantine first.
+
+    Returns `collection`, `documents_removed`, `vectors_removed` and `quarantine` (the directory, or None).
+    Only for a database that no other handle has open. Run it again after an interruption.
+    """
+
+def read_quarantine(dir: str) -> dict[str, Any]:
+    """Reads a quarantine written by `repair_collection`.
+
+    Returns `collection`, `documents` (each with `id`, `text`, `metadata`), `vectors`, `index_snapshot` and `log_tail`.
+    """

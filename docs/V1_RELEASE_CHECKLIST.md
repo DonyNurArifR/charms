@@ -45,10 +45,10 @@ Each gate is checked only with recorded evidence in [V1_PROGRESS.md](V1_PROGRESS
 ## Status as of cycle 3 (2026-11-07)
 - [x] fmt and clippy clean (integration head)
 - [x] Rust tests, debug and release (178 + 28 on the integration head)
-- [~] Python tests: default and test-hooks pass; Ruff does NOT pass (PYI041 remains, left deliberately)
+- [x] Python tests: default run passes (131 passed, 1 skipped, 1 xfailed). `ruff check python tests` passes (PYI041 fixed). `examples/agent_walkthrough.py` still has two Ruff findings (I001, BLE001); Ruff is not configured for `examples/` and CI does not run it
 - [x] maturin build: built from the integration worktree (local). Multi-platform wheels: not run locally.
 - [x] cargo deny: pass with warnings. cargo audit 0.22.2: no vulnerabilities; one allowed warning (paste, unmaintained)
-- [~] Recovery: fail closed implemented and reviewed. Open owner decisions: H2 (acknowledged adds after the last flush), M2 (swapped ids), M1 Python repair exposure
+- [x] Recovery: fail closed implemented and reviewed. H2(a) implemented: each synced group records its lengths before it is acknowledged. M1: `repair_collection` and `read_quarantine` exposed in Python. M2: documented as a V1 limit (docs/STORAGE.md)
 - [x] F3, F4, L2, H1, L1, M1 (compaction and shutdown): fixed and reviewed
 - [x] Concurrency: reconcile queue fix reviewed (REV1 F1, REV4, REV7)
 - [ ] Power-loss on hardware: not done (needs a test rig)
