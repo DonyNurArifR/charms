@@ -19,8 +19,7 @@ venv/
 
 # Charms runtime data (created by running examples/tests locally, not source)
 *.tv
-*.zvec
-*.zdocs
+*.charms
 *.db
 /data/
 # The compatibility fixture is a real database, so its files are tracked.

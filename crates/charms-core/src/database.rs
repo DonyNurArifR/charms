@@ -33,8 +33,8 @@ pub enum MetadataSync {
 /// ```text
 /// <root>/LOCK                 advisory lock held while the database is open
 /// <root>/catalog.json        collections: dimension, bit width, metadata schema
-/// <root>/docs/<name>.zdocs    document store (text and metadata), with its indexes in memory
-/// <root>/vectors/<name>.zvec  vector index (TurboVec) for each collection
+/// <root>/docs/<name>.charms     document store (text and metadata), with its indexes in memory
+/// <root>/vectors/<name>.charms   vector index (TurboVec) for each collection
 /// ```
 pub struct VectorDB {
     root: PathBuf,
@@ -431,11 +431,11 @@ pub(crate) fn acquire_lock(root: &Path) -> Result<File, CharmsError> {
 }
 
 pub(crate) fn index_path(root: &Path, name: &str) -> PathBuf {
-    root.join("vectors").join(format!("{name}.zvec"))
+    root.join("vectors").join(format!("{name}.charms"))
 }
 
 pub(crate) fn docs_path(root: &Path, name: &str) -> PathBuf {
-    root.join("docs").join(format!("{name}.zdocs"))
+    root.join("docs").join(format!("{name}.charms"))
 }
 
 pub(crate) fn absolute(path: &Path) -> Result<PathBuf, CharmsError> {
@@ -554,7 +554,7 @@ mod temp_cleanup_tests {
             "cp.log.compact.42-8",
         ];
         let kept = [
-            "cp.zdocs",
+            "cp.charms",
             "cp2.log.compact.1-1",
             "cpx.log.compact",
             "other.log.compact.9-9",

@@ -1806,7 +1806,7 @@ mod tests {
             std::env::temp_dir().join(format!("charms-docstore-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        dir.join("docs.zdocs")
+        dir.join("docs.charms")
     }
 
     /// Writes and commits a batch of documents.

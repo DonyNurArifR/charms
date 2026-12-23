@@ -106,7 +106,7 @@ fn main() {
                 col.add_many(&records).expect("seed");
                 next += 1000;
             }
-            let log = dir.join("docs").join(format!("{name}.zdocs"));
+            let log = dir.join("docs").join(format!("{name}.charms"));
             (col, log)
         })
         .collect();

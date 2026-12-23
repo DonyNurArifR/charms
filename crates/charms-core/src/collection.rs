@@ -2624,7 +2624,7 @@ mod recovery_tests {
             let c = db.create_collection("od", Some(8), 4).unwrap();
             c.add(1, &v(1.0), "kept", vec![]).unwrap();
             db.flush().unwrap();
-            flushed_len = fs::metadata(dir.join("docs/od.zdocs")).unwrap().len();
+            flushed_len = fs::metadata(dir.join("docs/od.charms")).unwrap().len();
             // Simulate the crash window: the document is durable, the vector is not.
             let mut state = c.write_state().unwrap();
             let staged = state
@@ -2660,7 +2660,7 @@ mod recovery_tests {
             let c = db.create_collection("sv", Some(8), 4).unwrap();
             c.add(1, &v(1.0), "kept", vec![]).unwrap();
             db.flush().unwrap();
-            flushed_len = fs::metadata(dir.join("docs/sv.zdocs")).unwrap().len();
+            flushed_len = fs::metadata(dir.join("docs/sv.charms")).unwrap().len();
             let mut state = c.write_state().unwrap();
             state.store.add(&v(2.0), 2).unwrap();
             state.store.sync(&c.core.index_path).unwrap();
@@ -2737,7 +2737,7 @@ mod recovery_tests {
     #[test]
     fn failed_delete_poisons_and_reopen_keeps_the_document() {
         let dir = temp_dir("fail-delete");
-        let index = dir.join("vectors").join("fd.zvec");
+        let index = dir.join("vectors").join("fd.charms");
         {
             let db = VectorDB::open(&dir).unwrap();
             let c = db.create_collection("fd", Some(8), 4).unwrap();
@@ -2768,7 +2768,7 @@ mod recovery_tests {
     #[test]
     fn failed_add_with_failing_index_poisons_and_reopen_leaves_no_trace() {
         let dir = temp_dir("fail-add");
-        let index = dir.join("vectors").join("fa.zvec");
+        let index = dir.join("vectors").join("fa.charms");
         {
             let db = VectorDB::open_with(&dir, crate::database::MetadataSync::Full).unwrap();
             let c = db.create_collection("fa", Some(8), 4).unwrap();
@@ -2799,7 +2799,7 @@ mod recovery_tests {
     #[test]
     fn failed_add_many_with_failing_index_poisons_and_reopen_is_all_or_nothing() {
         let dir = temp_dir("fail-batch");
-        let index = dir.join("vectors").join("fb.zvec");
+        let index = dir.join("vectors").join("fb.charms");
         let batch = || {
             vec![
                 Record {
@@ -2851,9 +2851,9 @@ mod recovery_tests {
             c.add(2, &v(2.0), "two", vec![]).unwrap();
             db.flush().unwrap();
         }
-        let docs = dir.join("docs").join("mi.zdocs");
+        let docs = dir.join("docs").join("mi.charms");
         let before = fs::read(&docs).unwrap();
-        fs::remove_file(dir.join("vectors").join("mi.zvec")).unwrap();
+        fs::remove_file(dir.join("vectors").join("mi.charms")).unwrap();
         assert!(matches!(
             VectorDB::open(&dir).err(),
             Some(CharmsError::RecoveryError(_))
@@ -2872,7 +2872,7 @@ mod recovery_tests {
             c.add(1, &v(1.0), "one", vec![]).unwrap();
             db.flush().unwrap();
         }
-        let docs = dir.join("docs").join("ml.zdocs");
+        let docs = dir.join("docs").join("ml.charms");
         fs::remove_file(&docs).unwrap();
         assert!(matches!(
             VectorDB::open(&dir).err(),
@@ -2894,7 +2894,7 @@ mod recovery_tests {
             c.add(2, &v(2.0), "two", vec![]).unwrap();
             db.flush().unwrap();
         }
-        let docs = dir.join("docs").join("cl.zdocs");
+        let docs = dir.join("docs").join("cl.charms");
         let len = fs::metadata(&docs).unwrap().len();
         fs::OpenOptions::new()
             .write(true)
@@ -2923,7 +2923,7 @@ mod recovery_tests {
             c.add(2, &v(2.0), "two", vec![]).unwrap();
             db.flush().unwrap();
         }
-        let docs = dir.join("docs").join("ds.zdocs");
+        let docs = dir.join("docs").join("ds.charms");
         let mut bytes = fs::read(&docs).unwrap();
         let last = bytes.len() - 1;
         bytes[last] ^= 0xFF;
@@ -2943,7 +2943,7 @@ mod recovery_tests {
     #[test]
     fn failed_undo_poisons_and_reopen_removes_the_orphan_frames() {
         let dir = temp_dir("failed-undo");
-        let index = dir.join("vectors").join("fu.zvec");
+        let index = dir.join("vectors").join("fu.charms");
         {
             let db = VectorDB::open_with(&dir, crate::database::MetadataSync::Full).unwrap();
             let c = db.create_collection("fu", Some(8), 4).unwrap();
@@ -2984,7 +2984,7 @@ mod recovery_tests {
             c.core.lower_recorded_lengths(1, false).unwrap();
             c.write_state().unwrap().poisoned = Some("simulated crash".into());
         }
-        fs::remove_file(dir.join("vectors").join("cd.zvec")).unwrap();
+        fs::remove_file(dir.join("vectors").join("cd.charms")).unwrap();
         assert!(matches!(
             VectorDB::open(&dir).err(),
             Some(CharmsError::RecoveryError(_))
@@ -3757,7 +3757,7 @@ mod recovery_tests {
 
         // Cut the copy's log a few bytes into the batch's frames: the seed document and the first
         // document of the batch survive, the rest is torn.
-        let log = snapshot.join("docs").join("tg.zdocs");
+        let log = snapshot.join("docs").join("tg.charms");
         let full = fs::metadata(&log).unwrap().len();
         let seed_frame_len = fs::metadata(&log).unwrap().len() / 6;
         let cut = seed_frame_len * 2 + 9;
@@ -4200,7 +4200,7 @@ mod recovery_tests {
         drop(c);
         drop(db);
         // The copy holds pending = old length, with the old log. Truncate the log to a third length.
-        let log = copies.join("docs").join("cp.zdocs");
+        let log = copies.join("docs").join("cp.charms");
         let len = fs::metadata(&log).unwrap().len();
         fs::OpenOptions::new()
             .write(true)
@@ -4400,7 +4400,7 @@ mod recovery_tests {
     fn repeated_compactions_keep_memory_and_the_log_at_the_live_size() {
         let dir = temp_dir("repeated");
         let (db, c) = compacting_fixture(&dir);
-        let log = dir.join("docs").join("cp.zdocs");
+        let log = dir.join("docs").join("cp.charms");
         // The fixture holds ids 0..10000. Delete the first 6,000 so the live window is ids 6000..10000: 4,000
         // documents. Each round adds 6,000 and deletes the 6,000 oldest, so the dead rows pass both the live
         // count and 4,096, and a compaction runs every round.
@@ -4775,13 +4775,13 @@ mod recovery_tests {
         wait_until_idle(&c);
         drop(c);
         drop(db);
-        let log_before = fs::metadata(copies.join("docs").join("cp.zdocs"))
+        let log_before = fs::metadata(copies.join("docs").join("cp.charms"))
             .unwrap()
             .len();
         let recovered = VectorDB::open(&copies).unwrap();
         check_compacting_fixture(&recovered);
         assert_eq!(
-            fs::metadata(copies.join("docs").join("cp.zdocs"))
+            fs::metadata(copies.join("docs").join("cp.charms"))
                 .unwrap()
                 .len(),
             log_before,
@@ -6360,7 +6360,7 @@ mod review_regressions {
     // ---------------------------------------------------------------- L2
 
     fn index_file(dir: &Path, name: &str) -> PathBuf {
-        dir.join("vectors").join(format!("{name}.zvec"))
+        dir.join("vectors").join(format!("{name}.charms"))
     }
 
     /// `drop_collection` closes a handle without flushing it. When the old handle is dropped later, it must not
@@ -6794,7 +6794,7 @@ mod thread_robustness_tests {
     fn a_refused_compaction_thread_clears_running_and_the_next_delete_compacts() {
         let dir = temp_dir("m1-spawn");
         let (db, c) = fixture(&dir);
-        let log = dir.join("docs").join("cp.zdocs");
+        let log = dir.join("docs").join("cp.charms");
         c.core.fail_next_spawn.store(true, Ordering::SeqCst);
         c.delete_many(&(0..6000).collect::<Vec<u64>>()).unwrap();
         assert!(
@@ -6825,7 +6825,7 @@ mod thread_robustness_tests {
     /// L2. Each build's temporary name is distinct, and keeps the prefix that opening removes.
     #[test]
     fn unique_compaction_temp_names_are_distinct_and_keep_the_prefix() {
-        let log = Path::new("/some/root/docs/cp.zdocs");
+        let log = Path::new("/some/root/docs/cp.charms");
         let mut seen = std::collections::HashSet::new();
         for _ in 0..1000 {
             let temp = unique_compaction_temp(log);

@@ -1,12 +1,12 @@
 # Changelog
 
-All notable changes to Charms (formerly Zenar, for the entries before 1.0.0). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
+All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release.
 
 ## 1.0.0 (unreleased)
 
 ### Changed (breaking: rename)
-- The project is renamed from Zenar to **Charms**. Names that change: the Python package and import (`import charms`), the error class (`CharmsError`), the native module (`charms._charms`), the default database folder (`./charms`, was `./zenar`), and the Rust crates (`charms-core`, `charms-python`). The old names are not kept as aliases. Older entries in this changelog keep the name they were released under.
+- The project is renamed from Zenar to **Charms**. Names that change: the Python package and import (`import charms`), the error class (`CharmsError`), the native module (`charms._charms`), the default database folder (`./charms`, was `./zenar`), and the database file extension (`.charms` for both the document log and the vector index, was `.zdocs` and `.zvec`). A database made by an earlier release must be rebuilt or its files renamed to open, and the Rust crates (`charms-core`, `charms-python`). The old names are not kept as aliases. Older entries in this changelog keep the name they were released under.
 
 ### Added
 - `Collection::set_lock_trace` and `take_lock_trace` record every exclusive hold of the collection lock: the operation,
@@ -145,7 +145,7 @@ First release since 0.1.1. It changes the on-disk format, so databases written b
 be recreated. Breaking changes are listed first.
 
 ### Breaking
-- Database files have new names: `docs/<name>.zdocs` and `vectors/<name>.zvec`. The catalog format is version 3.
+- Database files have new names: `docs/<name>.charms` and `vectors/<name>.charms`. The catalog format is version 3.
   Databases from earlier releases are refused with a message that says so.
 - A collection handle raises `CollectionClosedError` after its database is closed or its collection is dropped.
   It used to write, and the write was lost on reopen.
@@ -162,8 +162,8 @@ be recreated. Breaking changes are listed first.
 Release 0.1.2 was tagged but never released; its changes are included here.
 
 ### Changed
-- Database files have Zenar's own extensions, so they are not mistaken for logs: `docs/<name>.zdocs` (document store)
-  and `vectors/<name>.zvec` (vector index). The catalog format is version 3. A database with the old names is refused
+- Database files have Charms' own extensions, so they are not mistaken for logs: `docs/<name>.charms` (document store)
+  and `vectors/<name>.charms` (vector index). The catalog format is version 3. A database with the old names is refused
   with the usual message; create a new one.
 - A batch writes the catalog once, at flush or close, not at every sync. A 50-document `add_many` took 16 ms; it now takes
   9 ms on macOS, where a full flush is the main cost. Deletes still record their lengths at once.
@@ -177,7 +177,7 @@ Release 0.1.2 was tagged but never released; its changes are included here.
   PyPI. Releases 0.1.1 and 0.1.2 on GitHub wrote version 1, and they cannot be read by this version.
 - A metadata field name the schema lacks extends the schema, with the type of its first value. Before, it was
   rejected after the first insert. A field keeps its type; a value of another type is still rejected.
-- `VectorDB()` with no path uses `./zenar`, created if missing. An explicit path is used as given.
+- `VectorDB()` with no path uses `./charms`, created if missing. An explicit path is used as given.
 - Metadata fields per collection are not limited. The per-document field count is stored as 32 bits, not 16. Records
   written before this change cannot be read; no database has been released to PyPI, so none exist outside development.
 - TurboVec is 1.1.2 (was 1.0.0). Unfiltered search is about 3x faster at 1M rows. The vector index file format is the same as 1.0.0, and it gives the same answers.
@@ -201,7 +201,7 @@ Release 0.1.2 was tagged but never released; its changes are included here.
 Tagged only. Never released; see 0.2.0.
 
 ### Fixed
-- A database whose document log or vector index was emptied, deleted or truncated outside Zenar now fails to open
+- A database whose document log or vector index was emptied, deleted or truncated outside Charms now fails to open
   with `RecoveryError`. Before, it opened with fewer documents and no error.
 - Deletes no longer leave a database that refuses to open after a crash in the middle of the delete.
 

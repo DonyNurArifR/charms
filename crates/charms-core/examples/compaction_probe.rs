@@ -20,7 +20,7 @@ fn main() {
         ("category".to_string(), FieldKind::Text),
         ("price".to_string(), FieldKind::Float),
     ];
-    let path = dir.join("d.zdocs");
+    let path = dir.join("d.charms");
     let mut docs = DocStore::create(&path, schema.clone()).unwrap();
     let categories = ["faq", "product", "tools", "electronics", "appliances"];
     let mut id = 0u64;
@@ -91,7 +91,7 @@ fn main() {
     use std::collections::HashSet;
     use std::io::{BufReader, BufWriter, Read, Write};
     let live: HashSet<u64> = live_ids.iter().copied().collect();
-    let tmp = dir.join("seq.zdocs");
+    let tmp = dir.join("seq.charms");
     let t = Instant::now();
     let mut input = BufReader::with_capacity(1 << 20, std::fs::File::open(&path).unwrap());
     let mut out = BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp).unwrap());
@@ -116,7 +116,7 @@ fn main() {
     out.get_ref().sync_all().unwrap();
     let sync_ms = t.elapsed().as_secs_f64() * 1e3;
     let t = Instant::now();
-    std::fs::rename(&tmp, dir.join("seq-renamed.zdocs")).unwrap();
+    std::fs::rename(&tmp, dir.join("seq-renamed.charms")).unwrap();
     let rename_ms = t.elapsed().as_secs_f64() * 1e3;
     println!(
         "sequential rewrite of {kept} live frames:   {seq_ms:>9.1} ms (read + filter + write, no sync)"
