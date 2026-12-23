@@ -1,20 +1,14 @@
 name: CI
 
 # Three jobs: Linux runs every check, macOS and Windows run the tests and build the wheel.
-# Documentation-only changes do not run CI, to save free-plan minutes.
+# CI runs when a change lands on main (a merge) and when a release is tagged. Pushes to a branch do not run it,
+# to save free-plan minutes. Documentation-only changes do not run it either.
 on:
   push:
     branches: [main]
     paths-ignore: ["docs/**", "**/*.md", ".github/ISSUE_TEMPLATE/**", ".github/pull_request_template.md"]
-  pull_request:
-    paths-ignore: ["docs/**", "**/*.md", ".github/ISSUE_TEMPLATE/**", ".github/pull_request_template.md"]
   # release.yml calls this workflow, so a release cannot be built before this passes on the tagged commit.
   workflow_call:
-
-# A new push to a pull request cancels the run it replaces.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
