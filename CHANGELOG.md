@@ -3,6 +3,11 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
+## 1.2.0
+
+### Added
+- `charms.spells`: each feature under its charm, as a function. `accio` (search), `legilimens` (the filter builder, same as `field`), `obliviate` (delete one record), `protego` (open with `durable=True`), `aguamenti` (flush), `reparo` (repair a collection) and `episkey` (open, return the recovery report, close). Each one is a thin wrapper and raises the same errors as the call it names. Reducio has no function yet: compaction runs on its own. See `docs/SPELLS.md`.
+
 ## 1.1.0
 
 ### Changed

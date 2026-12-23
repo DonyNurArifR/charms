@@ -8,6 +8,7 @@
     docs.search([1.0, 0.0, 0.0], top_k=1, filter=f.tenant == "A")
 """
 
+from . import spells
 from ._charms import (
     CharmsError,
     Collection,
@@ -56,6 +57,7 @@ __all__ = [
     "field",
     "read_quarantine",
     "repair_collection",
+    "spells",
 ]
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"

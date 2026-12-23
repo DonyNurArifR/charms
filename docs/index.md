@@ -40,12 +40,28 @@ with VectorDB("./my_vectors") as db:
 - **Durable:** an append-only log with checksums, torn-write recovery, and process-level locking.
 - **Agent tools:** `describe`, `find_values`, `retrieve` and `tool_spec`, so a model can search with scoped, validated filters. See the [API reference](API.md).
 
+## The spells
+
+Each feature is named after a charm from the books, and each charm is a function in `charms.spells`. The full guide, with the reason for each name, is [here](SPELLS.md).
+
+| Feature | Charm | Function |
+|---|---|---|
+| Vector search | **Accio** | `spells.accio` |
+| Metadata filter | **Legilimens** | `spells.legilimens` |
+| Delete | **Obliviate** | `spells.obliviate` |
+| Durable mode | **Protego** | `spells.protego` |
+| Flush | **Aguamenti** | `spells.aguamenti` |
+| Compaction | **Reducio** | none yet |
+| Repair | **Reparo** | `spells.reparo` |
+| Crash recovery on open | **Episkey** | `spells.episkey` |
+
 ## Where to go next
 
 - [API reference](API.md): every call, parameter and error.
 - [Filtering](FILTERING.md): operators, NULL semantics and tenant isolation.
 - [Storage and recovery](STORAGE.md): what survives a crash, and what does not.
 - [Benchmarks](BENCHMARKS.md): measured numbers at 10K, 100K and 1M rows.
+- [Spells](SPELLS.md): which charm names which feature.
 - [Contributing](CONTRIBUTING.md): setup, tests and the rules for changes.
 
 ```{toctree}
