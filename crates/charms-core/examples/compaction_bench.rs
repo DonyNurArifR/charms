@@ -107,7 +107,7 @@ fn main() {
         created.write_holds,
         created.write_hold_max_ns as f64 / 1e6
     );
-    let log = dir.join("docs").join("w.charms");
+    let log = dir.join("docs").join("w.cdocs");
     // The trace covers the seeding, so every hold after the create is listed.
     col.set_lock_trace(true);
     let mut next = 0u64;

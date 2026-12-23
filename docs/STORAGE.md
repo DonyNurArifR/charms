@@ -5,14 +5,21 @@
 ```text
 <root>/LOCK                  advisory lock, held while the database is open
 <root>/catalog.json          format version, collections: dimension, bit width, metadata schema
-<root>/docs/<name>.charms     document store: text and metadata, append-only
-<root>/vectors/<name>.charms   vector index (TurboVec) for each collection
+<root>/docs/<name>.cdocs     document store: text and metadata, append-only
+<root>/vectors/<name>.cvec   vector index (TurboVec) for each collection
 ```
 
 The document log is the source of truth for documents. TurboVec holds the vectors. The log holds no vectors, so
 **a lost index file cannot be rebuilt by Charms**. Its vectors must be re-added from your source data.
 
 Indexes (per metadata field) live in memory. They are rebuilt from the log on open.
+
+### Older file names
+
+Databases written by earlier builds use `.zdocs` and `.zvec` for the same two files. Opening such a database renames
+each file to its current name, inside its own folder, and syncs the folder. A collection that has both names is refused
+before any rename happens. The fixture in `tests/fixtures/db_fixture` is an old-name database, so the compatibility test
+checks this path.
 
 ## Locking
 

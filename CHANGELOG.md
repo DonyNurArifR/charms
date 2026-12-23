@@ -6,7 +6,7 @@ project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the
 ## 1.0.0 (unreleased)
 
 ### Changed (breaking: rename)
-- The project is renamed from Zenar to **Charms**. Names that change: the Python package and import (`import charms`), the error class (`CharmsError`), the native module (`charms._charms`), the default database folder (`./charms`, was `./zenar`), and the database file extension (`.charms` for both the document log and the vector index, was `.zdocs` and `.zvec`). A database made by an earlier release must be rebuilt or its files renamed to open, and the Rust crates (`charms-core`, `charms-python`). The old names are not kept as aliases. Older entries in this changelog keep the name they were released under.
+- The project is renamed from Zenar to **Charms**. Names that change: the Python package and import (`import charms`), the error class (`CharmsError`), the native module (`charms._charms`), the default database folder (`./charms`, was `./zenar`), and the database file extensions (`.cdocs` for the document log and `.cvec` for the vector index; before, `.zdocs` and `.zvec`). Opening a database renames its `.zdocs` and `.zvec` files to the new names. A collection that has both names is refused, and nothing is renamed, so the file that is not current can be removed by hand. The Rust crates (`charms-core`, `charms-python`). The old names are not kept as aliases. Older entries in this changelog keep the name they were released under.
 
 ### Added
 - `Collection::set_lock_trace` and `take_lock_trace` record every exclusive hold of the collection lock: the operation,
@@ -145,8 +145,7 @@ First release since 0.1.1. It changes the on-disk format, so databases written b
 be recreated. Breaking changes are listed first.
 
 ### Breaking
-- Database files have new names: `docs/<name>.charms` and `vectors/<name>.charms`. The catalog format is version 3.
-  Databases from earlier releases are refused with a message that says so.
+- Database files have new names: `docs/<name>.zdocs` and `vectors/<name>.zvec`. The catalog format is version 3.
 - A collection handle raises `CollectionClosedError` after its database is closed or its collection is dropped.
   It used to write, and the write was lost on reopen.
 - A metadata value of `None` is an absent field, not an error.
@@ -162,8 +161,8 @@ be recreated. Breaking changes are listed first.
 Release 0.1.2 was tagged but never released; its changes are included here.
 
 ### Changed
-- Database files have Charms' own extensions, so they are not mistaken for logs: `docs/<name>.charms` (document store)
-  and `vectors/<name>.charms` (vector index). The catalog format is version 3. A database with the old names is refused
+- Database files have the project's own extensions, so they are not mistaken for logs: `docs/<name>.zdocs` (document store)
+  and `vectors/<name>.zvec` (vector index). The catalog format is version 3. A database with the old names is refused
   with the usual message; create a new one.
 - A batch writes the catalog once, at flush or close, not at every sync. A 50-document `add_many` took 16 ms; it now takes
   9 ms on macOS, where a full flush is the main cost. Deletes still record their lengths at once.
