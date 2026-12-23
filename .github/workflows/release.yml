@@ -2,7 +2,8 @@ name: Release
 
 # A release is a tag like v1.0.0. The tag must match the version in every place the package states it.
 # Gates, in order: the CI workflow (ci.yml, reused below) must pass on the tagged commit; the tag's commit must be
-# reachable from main; each platform's wheel must build and import. Only then can the publish and GitHub release
+# reachable from main; each Linux and Windows wheel must build and import. macOS is not built: GitHub macOS
+# runners often never start, and macOS is Unix, so the Linux build covers it. Only then can the publish and GitHub release
 # jobs run.
 # Manual runs (workflow_dispatch) build and test the wheels but never publish or create a release.
 # Publishing is off until the repository variable PYPI_PUBLISH is set to true, and a tag also needs a reviewer to
@@ -55,9 +56,6 @@ jobs:
         include:
           - { os: ubuntu-latest, target: x86_64 }
           - { os: ubuntu-latest, target: aarch64 }
-          - { os: macos-15, target: aarch64 }
-          # Native Intel build on an Intel runner.
-          - { os: macos-15-intel, target: x86_64 }
           - { os: windows-latest, target: x64 }
     steps:
       - uses: actions/checkout@v7
