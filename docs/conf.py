@@ -14,7 +14,7 @@ myst_heading_anchors = 3
 
 html_theme = "pydata_sphinx_theme"
 html_theme_options = {
-    "github_url": "https://github.com/DonyNurArifR/zenar",
+    "github_url": "https://github.com/DonyNurArifR/charms",
     "navbar_end": ["theme-switcher", "navbar-icon-links"],
     "show_prev_next": True,
 }
