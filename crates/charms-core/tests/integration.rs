@@ -250,7 +250,7 @@ fn metadata_injection_is_stored_as_data() {
     let dir = temp_dir("inject");
     let db = VectorDB::open(&dir).unwrap();
     let c = db.create_collection("inj", Some(8), 4).unwrap();
-    let payload = "'; DROP TABLE zdocs_inj; --";
+    let payload = "'; DROP TABLE charms_inj; --";
     c.add(
         1,
         &[1.0; 8],

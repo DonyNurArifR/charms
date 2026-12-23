@@ -15,8 +15,8 @@ Measurements are in BENCHMARKS.md; the on-disk layout and durability rules are i
 
 | Component | Module | Holds | Persistence |
 |---|---|---|---|
-| Vector index | `storage.rs` (TurboVec) | one vector per internal row, keyed by id | `vectors/<name>.zvec`, synced at sync points |
-| Document store | `docstore.rs` | text, metadata and the in-memory indexes for each id | `docs/<name>.zdocs`, append-only log |
+| Vector index | `storage.rs` (TurboVec) | one vector per internal row, keyed by id | `vectors/<name>.cvec`, synced at sync points |
+| Document store | `docstore.rs` | text, metadata and the in-memory indexes for each id | `docs/<name>.cdocs`, append-only log |
 | Catalog | `catalog.rs` | collection config, schema, and the durable lengths of the two files above | `catalog.json`, replaced atomically |
 | Collection | `collection.rs` | the write, read, reconcile and compaction protocol across the three | none of its own (orchestration) |
 | Database | `database.rs` | the directory, the `LOCK` file, the set of collections, open-time recovery | the directory layout |
@@ -54,8 +54,8 @@ A database is a directory:
 
 - `LOCK`: held for the life of the handle. A second process that opens the directory gets `DatabaseLockedError`.
 - `catalog.json`: one entry per collection. It is replaced atomically (write, sync, rename).
-- `vectors/<name>.zvec`: the TurboVec index file.
-- `docs/<name>.zdocs`: the document log, one record per add or delete.
+- `vectors/<name>.cvec`: the TurboVec index file.
+- `docs/<name>.cdocs`: the document log, one record per add or delete.
 
 Each write goes to the log and to the index. The catalog records how many bytes of each file are durable. Open checks
 the files against those recorded lengths before it trusts them (see "Persistence and recovery").
@@ -255,7 +255,7 @@ measurement. They are listed here so they are not rediscovered later.
 
 | Spec | Implemented | Reason |
 |---|---|---|
-| Section 4.2: one `documents` table in Stoolap | One document store per collection (`docs/<name>.zdocs`), with indexes in memory | Filtered search and ingest were limited by the metadata engine (BENCHMARKS.md). |
+| Section 4.2: one `documents` table in Stoolap | One document store per collection (`docs/<name>.cdocs`), with indexes in memory | Filtered search and ingest were limited by the metadata engine (BENCHMARKS.md). |
 | Section 9/10: filter compiled to SQL | Filter AST evaluated by the document store | No SQL is built from user input at all. |
 | Section 13: index on frequently filtered fields | An index per metadata field, held in memory | Same result as a database index, with no per-row table reads. |
 | Section 25/65: a separate lock | `LOCK` file, held for the life of the handle | Same as spec. |

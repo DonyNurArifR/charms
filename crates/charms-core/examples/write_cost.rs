@@ -109,7 +109,7 @@ fn main() {
         col.add_many(&records).expect("seed big");
     }
     db.flush().expect("flush big");
-    let log = dir.join("docs").join("big.zdocs");
+    let log = dir.join("docs").join("big.cdocs");
     let mut ordinary = std::time::Duration::ZERO;
     let mut ordinary_n = 0usize;
     let mut compacting = None;

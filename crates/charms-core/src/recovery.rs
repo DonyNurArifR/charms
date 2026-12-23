@@ -27,7 +27,7 @@ use crate::value::MetaValue;
 /// How many ids an error message names before it says how many more there are.
 const SAMPLE: usize = 5;
 /// The copy of the vector index inside a quarantine.
-const SNAPSHOT: &str = "index.zvec";
+const SNAPSHOT: &str = "index.cvec";
 /// The quarantine's manifest. Its presence, renamed into place last, is what makes a quarantine complete.
 const MANIFEST: &str = "manifest.json";
 const MANIFEST_VERSION: u32 = 1;
@@ -578,11 +578,11 @@ mod tests {
     }
 
     fn index_path_of(dir: &Path) -> PathBuf {
-        dir.join("vectors/c.zvec")
+        dir.join("vectors/c.cvec")
     }
 
     fn log_path(dir: &Path) -> PathBuf {
-        dir.join("docs/c.zdocs")
+        dir.join("docs/c.cdocs")
     }
 
     /// Loads the collection's index, applies `edit`, and writes it back. The database must be closed.
@@ -666,7 +666,7 @@ mod tests {
         assert!(message.contains("have no vector"), "{message}");
         assert!(message.contains("ids 2"), "{message}");
         assert!(
-            message.contains("c.zdocs") && message.contains("c.zvec"),
+            message.contains("c.cdocs") && message.contains("c.cvec"),
             "{message}"
         );
         fs::remove_dir_all(&dir).ok();
@@ -1270,10 +1270,10 @@ mod review_regressions {
             db.flush().unwrap();
         }
         // a: a torn tail. b: document 2 loses its vector and a stray vector takes its place (count unchanged).
-        let mut log = fs::read(dir.join("docs/a.zdocs")).unwrap();
+        let mut log = fs::read(dir.join("docs/a.cdocs")).unwrap();
         log.extend_from_slice(&[0x10, 0, 0, 0, 1, 2]);
-        fs::write(dir.join("docs/a.zdocs"), log).unwrap();
-        let ipath = dir.join("vectors/b.zvec");
+        fs::write(dir.join("docs/a.cdocs"), log).unwrap();
+        let ipath = dir.join("vectors/b.cvec");
         let mut store = crate::storage::VectorStore::load(&ipath, Some(8)).unwrap();
         store.remove(2);
         store.add(&v(9.0), 99).unwrap();
@@ -1288,10 +1288,10 @@ mod review_regressions {
             assert!(VectorDB::open(&dir).is_err());
         }
         let after = files(&dir);
-        let a_len_before = before[&PathBuf::from("docs/a.zdocs")].len();
-        let a_len_after = after[&PathBuf::from("docs/a.zdocs")].len();
+        let a_len_before = before[&PathBuf::from("docs/a.cdocs")].len();
+        let a_len_after = after[&PathBuf::from("docs/a.cdocs")].len();
         eprintln!(
-            "a.zdocs {a_len_before} -> {a_len_after} bytes; files identical: {}",
+            "a.cdocs {a_len_before} -> {a_len_after} bytes; files identical: {}",
             before == after
         );
         let _ = dirs_before;
@@ -1310,13 +1310,13 @@ mod review_regressions {
         let c = db.create_collection("c", Some(8), 4).unwrap();
         c.add_many(&[rec(1), rec(2), rec(3)]).unwrap();
         db.flush().unwrap();
-        let old_index = fs::read(dir.join("vectors/c.zvec")).unwrap();
+        let old_index = fs::read(dir.join("vectors/c.cvec")).unwrap();
         c.add_many(&[rec(4), rec(5), rec(6), rec(7), rec(8)])
             .unwrap(); // acknowledged, synced
         copy_tree(&dir, &image); // what a crash (or a backup) leaves
         drop(c);
         drop(db);
-        fs::write(image.join("vectors/c.zvec"), old_index).unwrap(); // index from before the five adds
+        fs::write(image.join("vectors/c.cvec"), old_index).unwrap(); // index from before the five adds
         let opened = VectorDB::open(&image);
         match &opened {
             Ok(db) => {
@@ -1348,16 +1348,16 @@ mod review_regressions {
         let c = db.create_collection("c", Some(8), 4).unwrap();
         c.add_many(&[rec(1), rec(2), rec(3)]).unwrap();
         db.flush().unwrap();
-        let flushed_len = fs::metadata(dir.join("docs/c.zdocs")).unwrap().len() as usize;
+        let flushed_len = fs::metadata(dir.join("docs/c.cdocs")).unwrap().len() as usize;
         c.add_many(&[rec(4)]).unwrap();
         c.add_many(&[rec(5)]).unwrap();
         c.add_many(&[rec(6)]).unwrap();
         copy_tree(&dir, &image);
         drop(c);
         drop(db);
-        let mut log = fs::read(image.join("docs/c.zdocs")).unwrap();
+        let mut log = fs::read(image.join("docs/c.cdocs")).unwrap();
         log[flushed_len..flushed_len + 4].copy_from_slice(&0x7fff_fff0u32.to_le_bytes()); // doc 4's frame length
-        fs::write(image.join("docs/c.zdocs"), log).unwrap();
+        fs::write(image.join("docs/c.cdocs"), log).unwrap();
         let opened = VectorDB::open(&image);
         match &opened {
             Ok(db) => {

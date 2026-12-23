@@ -28,7 +28,7 @@ def snapshot(root):
 
 
 def build_two_collections(path):
-    """Two collections, flushed, with `a` holding one document when `a.zvec` is copied aside."""
+    """Two collections, flushed, with `a` holding one document when `a.cvec` is copied aside."""
     db = VectorDB(str(path))
     a = db.create_collection("a", dimension=3)
     b = db.create_collection("b", dimension=3)
@@ -41,13 +41,13 @@ def build_two_collections(path):
 def test_refused_open_leaves_directory_byte_identical(tmp_path):
     root = tmp_path / "db"
     db, a, _ = build_two_collections(root)
-    earlier_vectors = tmp_path / "a_one_vector.zvec"
-    shutil.copy(root / "vectors" / "a.zvec", earlier_vectors)  # a parseable copy from before the second add
+    earlier_vectors = tmp_path / "a_one_vector.cvec"
+    shutil.copy(root / "vectors" / "a.cvec", earlier_vectors)  # a parseable copy from before the second add
     a.add(2, [0.0, 0.0, 1.0], "second", {"tenant": "B"})
     db.flush()
     db.close()
     # Damage: restore the earlier vector file. It parses, but it holds fewer vectors than the last sync recorded.
-    shutil.copy(earlier_vectors, root / "vectors" / "a.zvec")
+    shutil.copy(earlier_vectors, root / "vectors" / "a.cvec")
     before = snapshot(root)
 
     for _ in range(3):
@@ -59,12 +59,12 @@ def test_refused_open_leaves_directory_byte_identical(tmp_path):
 def test_refused_open_raises_the_same_error_each_time(tmp_path):
     root = tmp_path / "db"
     db, a, _ = build_two_collections(root)
-    earlier_vectors = tmp_path / "a_one_vector.zvec"
-    shutil.copy(root / "vectors" / "a.zvec", earlier_vectors)
+    earlier_vectors = tmp_path / "a_one_vector.cvec"
+    shutil.copy(root / "vectors" / "a.cvec", earlier_vectors)
     a.add(2, [0.0, 0.0, 1.0], "second", {"tenant": "B"})
     db.flush()
     db.close()
-    shutil.copy(earlier_vectors, root / "vectors" / "a.zvec")
+    shutil.copy(earlier_vectors, root / "vectors" / "a.cvec")
 
     messages = []
     for _ in range(3):
@@ -90,7 +90,7 @@ def test_uncommitted_tail_is_removed_and_documents_survive(tmp_path):
     db, _a, _b = build_two_collections(root)
     db.close()
     # An interrupted write: bytes after the last sync that do not form a complete record.
-    with open(root / "docs" / "a.zdocs", "ab") as fh:
+    with open(root / "docs" / "a.cdocs", "ab") as fh:
         fh.write(bytes(range(40)))
 
     with VectorDB(str(root)) as reopened:
@@ -124,7 +124,7 @@ def test_rebuild_on_damaged_collection_refuses_and_leaves_files(tmp_path):
     db, _a, _ = build_two_collections(root)
     before = snapshot(root)
     # Damage the vector file while the handle is open (outside Charms).
-    os.remove(root / "vectors" / "a.zvec")
+    os.remove(root / "vectors" / "a.cvec")
     damaged = snapshot(root)
     with pytest.raises(charms.CharmsError):
         db.rebuild("a")
@@ -149,12 +149,12 @@ def test_repair_from_python_quarantines_then_opens(tmp_path):
     """M1: the repair is reachable from Python. It quarantines the document the index lost, then the database opens."""
     root = tmp_path / "db"
     db, a, _ = build_two_collections(root)
-    earlier_vectors = tmp_path / "a_one_vector.zvec"
-    shutil.copy(root / "vectors" / "a.zvec", earlier_vectors)
+    earlier_vectors = tmp_path / "a_one_vector.cvec"
+    shutil.copy(root / "vectors" / "a.cvec", earlier_vectors)
     a.add(2, [0.0, 0.0, 1.0], "second", {"tenant": "B", "rank": 7})
     db.flush()
     db.close()
-    shutil.copy(earlier_vectors, root / "vectors" / "a.zvec")
+    shutil.copy(earlier_vectors, root / "vectors" / "a.cvec")
     with pytest.raises(charms.RecoveryError):
         VectorDB(str(root))
 

@@ -56,7 +56,7 @@ fn main() {
     let dir = std::env::temp_dir().join(format!("charms-memory-probe-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("d.zdocs");
+    let path = dir.join("d.cdocs");
     let schema = vec![
         ("tenant".to_string(), FieldKind::Text),
         ("category".to_string(), FieldKind::Text),

@@ -65,12 +65,12 @@ fn main() {
         ("tenant".to_string(), FieldKind::Text),
         ("price".to_string(), FieldKind::Float),
     ];
-    let index = dir.join("v.zvec");
+    let index = dir.join("v.cvec");
     let (mut each, mut grouped) = (Duration::ZERO, Duration::ZERO);
     let mut next = 0u64;
 
     // Per-batch syncs: the cost of group size 1, times `group`.
-    let mut docs = DocStore::create(&dir.join("a.zdocs"), schema.clone()).unwrap();
+    let mut docs = DocStore::create(&dir.join("a.cdocs"), schema.clone()).unwrap();
     let mut store = VectorStore::new(dim, 4).unwrap();
     for _ in 0..rounds {
         let t = Instant::now();
@@ -85,9 +85,9 @@ fn main() {
     }
 
     // One pair of syncs for the whole group.
-    let mut docs = DocStore::create(&dir.join("b.zdocs"), schema).unwrap();
+    let mut docs = DocStore::create(&dir.join("b.cdocs"), schema).unwrap();
     let mut store = VectorStore::new(dim, 4).unwrap();
-    let index = dir.join("w.zvec");
+    let index = dir.join("w.cvec");
     next = 0;
     for _ in 0..rounds {
         let t = Instant::now();

@@ -6,7 +6,8 @@ author = "Charms contributors"
 
 extensions = ["myst_parser"]
 source_suffix = {".md": "markdown"}
-exclude_patterns = ["_build", "requirements.txt"]
+# V1_*.md are internal release-planning notes; they stay in the repository and are not published.
+exclude_patterns = ["_build", "requirements.txt", "V1_*.md"]
 
 myst_enable_extensions = ["colon_fence"]
 # Heading anchors, so links like STORAGE.md#crash-tests resolve.

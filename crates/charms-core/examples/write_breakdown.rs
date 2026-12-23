@@ -29,9 +29,9 @@ fn main() {
         ("category".to_string(), FieldKind::Text),
         ("price".to_string(), FieldKind::Float),
     ];
-    let mut docs = DocStore::create(&dir.join("d.zdocs"), schema).unwrap();
+    let mut docs = DocStore::create(&dir.join("d.cdocs"), schema).unwrap();
     let mut store = VectorStore::new(dim, 4).unwrap();
-    let index = dir.join("v.zvec");
+    let index = dir.join("v.cvec");
     let (mut t_stage, mut t_vec, mut t_isync, mut t_dsync, mut t_commit) = (
         Duration::ZERO,
         Duration::ZERO,

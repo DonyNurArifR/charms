@@ -177,7 +177,7 @@ def test_add_many_and_stats(db):
 
 def test_sql_injection_text_is_data(db):
     c = db.create_collection("inj", dimension=8)
-    payload = "'; DROP TABLE zdocs_inj; --"
+    payload = "'; DROP TABLE charms_inj; --"
     c.add(1, [1.0] * 8, payload, {"tenant": payload})
     hits = c.search([1.0] * 8, filter=f.tenant == payload)
     assert hits[0]["text"] == payload

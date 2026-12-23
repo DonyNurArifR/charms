@@ -23,7 +23,8 @@ def _copy_fixture():
 
 def test_fixture_opens_with_the_same_count_and_answers():
     expected = json.loads((FIXTURE / "expected.json").read_text())
-    db = charms.VectorDB(_copy_fixture())
+    root = _copy_fixture()
+    db = charms.VectorDB(root)
     c = db.get_collection("docs")
     assert c.count() == expected["count"]
     for case in expected["queries"]:
@@ -32,3 +33,13 @@ def test_fixture_opens_with_the_same_count_and_answers():
         # between CPU paths (NEON, AVX2), and the expected file was written on Apple Silicon.
         assert sorted(h["id"] for h in hits) == sorted(case["ids"])
     db.close()
+
+
+def test_fixture_files_are_renamed_to_the_current_extensions_on_open():
+    # The fixture uses the names written by earlier builds (.zdocs and .zvec). Opening renames them.
+    root = pathlib.Path(_copy_fixture())
+    charms.VectorDB(str(root)).close()
+    assert (root / "docs" / "docs.cdocs").exists()
+    assert (root / "vectors" / "docs.cvec").exists()
+    assert not (root / "docs" / "docs.zdocs").exists()
+    assert not (root / "vectors" / "docs.zvec").exists()

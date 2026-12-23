@@ -33,8 +33,8 @@ pub enum MetadataSync {
 /// ```text
 /// <root>/LOCK                 advisory lock held while the database is open
 /// <root>/catalog.json        collections: dimension, bit width, metadata schema
-/// <root>/docs/<name>.zdocs    document store (text and metadata), with its indexes in memory
-/// <root>/vectors/<name>.zvec  vector index (TurboVec) for each collection
+/// <root>/docs/<name>.cvec     document store (text and metadata), with its indexes in memory
+/// <root>/vectors/<name>.cvec   vector index (TurboVec) for each collection
 /// ```
 pub struct VectorDB {
     root: PathBuf,
@@ -76,6 +76,7 @@ impl VectorDB {
         let lock = acquire_lock(&root)?;
         let catalog = Arc::new(Catalog::open(&root.join("catalog.json"))?);
         let durable = sync == MetadataSync::Full;
+        migrate_legacy_files(&root, &catalog.names()?)?;
 
         // Phase one checks every collection without writing. A refused open therefore leaves every file as
         // it was, including the files of collections that passed.
@@ -430,12 +431,59 @@ pub(crate) fn acquire_lock(root: &Path) -> Result<File, CharmsError> {
     }
 }
 
+/// File extensions. Databases written by earlier builds used `.zvec` and `.zdocs`; those files are renamed to the
+/// current extensions when the database is opened (see `migrate_legacy_files`).
+const INDEX_EXT: &str = "cvec";
+const DOCS_EXT: &str = "cdocs";
+const LEGACY_INDEX_EXT: &str = "zvec";
+const LEGACY_DOCS_EXT: &str = "zdocs";
+
 pub(crate) fn index_path(root: &Path, name: &str) -> PathBuf {
-    root.join("vectors").join(format!("{name}.zvec"))
+    root.join("vectors").join(format!("{name}.{INDEX_EXT}"))
 }
 
 pub(crate) fn docs_path(root: &Path, name: &str) -> PathBuf {
-    root.join("docs").join(format!("{name}.zdocs"))
+    root.join("docs").join(format!("{name}.{DOCS_EXT}"))
+}
+
+fn legacy_index_path(root: &Path, name: &str) -> PathBuf {
+    root.join("vectors")
+        .join(format!("{name}.{LEGACY_INDEX_EXT}"))
+}
+
+fn legacy_docs_path(root: &Path, name: &str) -> PathBuf {
+    root.join("docs").join(format!("{name}.{LEGACY_DOCS_EXT}"))
+}
+
+/// Renames a collection's files from the legacy extensions to the current ones. Each rename stays inside one
+/// folder, so it is atomic, and the folder is synced after it. A collection with both names present is refused:
+/// the open does not guess which file is current. All checks run before the first rename, so a refusal changes
+/// nothing.
+fn migrate_legacy_files(root: &Path, names: &[String]) -> Result<(), CharmsError> {
+    let mut moves = Vec::new();
+    for name in names {
+        for (current, legacy) in [
+            (docs_path(root, name), legacy_docs_path(root, name)),
+            (index_path(root, name), legacy_index_path(root, name)),
+        ] {
+            match (current.exists(), legacy.exists()) {
+                (false, true) => moves.push((legacy, current)),
+                (true, true) => {
+                    return Err(CharmsError::RecoveryError(format!(
+                        "both {} and {} exist; remove the one that is not current before opening",
+                        current.display(),
+                        legacy.display()
+                    )));
+                }
+                _ => {}
+            }
+        }
+    }
+    for (legacy, current) in moves {
+        fs::rename(&legacy, &current).map_err(io_err)?;
+        sync_parent(&current)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn absolute(path: &Path) -> Result<PathBuf, CharmsError> {
@@ -533,6 +581,64 @@ mod tests {
         drop(db);
         fs::remove_dir_all(&dir).ok();
     }
+
+    /// Writes one collection with a document and returns the database folder, closed.
+    fn one_closed_collection(tag: &str) -> PathBuf {
+        let dir = temp_dir(tag);
+        let db = VectorDB::open(&dir).unwrap();
+        let c = db.create_collection("docs", Some(8), 4).unwrap();
+        c.add(
+            1,
+            &[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            "legacy",
+            vec![],
+        )
+        .unwrap();
+        db.flush().unwrap();
+        drop(c);
+        drop(db);
+        dir
+    }
+
+    #[test]
+    fn legacy_zdocs_and_zvec_files_are_renamed_on_open() {
+        let dir = one_closed_collection("legacy-rename");
+        let docs = dir.join("docs");
+        let vectors = dir.join("vectors");
+        fs::rename(docs.join("docs.cdocs"), docs.join("docs.zdocs")).unwrap();
+        fs::rename(vectors.join("docs.cvec"), vectors.join("docs.zvec")).unwrap();
+
+        let db = VectorDB::open(&dir).unwrap();
+        let c = db.get_collection("docs").unwrap();
+        let hits = c
+            .search(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 1, None)
+            .unwrap();
+        assert_eq!(hits[0].text, "legacy");
+        drop(c);
+        drop(db);
+
+        assert!(docs.join("docs.cdocs").exists());
+        assert!(vectors.join("docs.cvec").exists());
+        assert!(!docs.join("docs.zdocs").exists());
+        assert!(!vectors.join("docs.zvec").exists());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_collection_with_both_names_is_refused_and_nothing_is_renamed() {
+        let dir = one_closed_collection("both-names");
+        let docs = dir.join("docs");
+        fs::copy(docs.join("docs.cdocs"), docs.join("docs.zdocs")).unwrap();
+
+        match VectorDB::open(&dir) {
+            Err(CharmsError::RecoveryError(msg)) => assert!(msg.contains("both"), "{msg}"),
+            Err(other) => panic!("expected RecoveryError, got {other:?}"),
+            Ok(_) => panic!("open should be refused"),
+        }
+        assert!(docs.join("docs.cdocs").exists());
+        assert!(docs.join("docs.zdocs").exists());
+        fs::remove_dir_all(&dir).ok();
+    }
 }
 
 #[cfg(test)]
@@ -554,7 +660,7 @@ mod temp_cleanup_tests {
             "cp.log.compact.42-8",
         ];
         let kept = [
-            "cp.zdocs",
+            "cp.cdocs",
             "cp2.log.compact.1-1",
             "cpx.log.compact",
             "other.log.compact.9-9",
