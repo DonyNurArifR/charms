@@ -42,18 +42,18 @@ with VectorDB("./my_vectors") as db:
 
 ## The spells
 
-Each feature is named after a charm from the books. The full guide, with the reason for each name, is [here](SPELLS.md).
+Each feature is named after a charm from the books, and each charm is a function in `charms.spells`. The full guide, with the reason for each name, is [here](SPELLS.md).
 
-| Feature | Charm |
-|---|---|
-| Vector search | **Accio** |
-| Metadata filter | **Legilimens** |
-| Delete | **Obliviate** |
-| Durable mode | **Protego** |
-| Flush | **Aguamenti** |
-| Compaction | **Reducio** |
-| Repair | **Reparo** |
-| Crash recovery on open | **Episkey** |
+| Feature | Charm | Function |
+|---|---|---|
+| Vector search | **Accio** | `spells.accio` |
+| Metadata filter | **Legilimens** | `spells.legilimens` |
+| Delete | **Obliviate** | `spells.obliviate` |
+| Durable mode | **Protego** | `spells.protego` |
+| Flush | **Aguamenti** | `spells.aguamenti` |
+| Compaction | **Reducio** | none yet |
+| Repair | **Reparo** | `spells.reparo` |
+| Crash recovery on open | **Episkey** | `spells.episkey` |
 
 ## Where to go next
 
