@@ -8,9 +8,9 @@ import hashlib
 import os
 import shutil
 
+import charms
 import pytest
-import zenar
-from zenar import VectorDB
+from charms import VectorDB
 
 
 def snapshot(root):
@@ -51,7 +51,7 @@ def test_refused_open_leaves_directory_byte_identical(tmp_path):
     before = snapshot(root)
 
     for _ in range(3):
-        with pytest.raises(zenar.RecoveryError, match='collection "a"'):
+        with pytest.raises(charms.RecoveryError, match='collection "a"'):
             VectorDB(str(root))
         assert snapshot(root) == before, "a refused open changed a file"
 
@@ -68,7 +68,7 @@ def test_refused_open_raises_the_same_error_each_time(tmp_path):
 
     messages = []
     for _ in range(3):
-        with pytest.raises(zenar.RecoveryError) as info:
+        with pytest.raises(charms.RecoveryError) as info:
             VectorDB(str(root))
         messages.append(str(info.value))
     assert len(set(messages)) == 1, messages
@@ -116,17 +116,17 @@ def test_rebuild_on_healthy_collection_reports_no_removals(tmp_path):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="rebuild() checks the in-memory collection, so a file changed outside Zenar while the handle is open "
+    reason="rebuild() checks the in-memory collection, so a file changed outside Charms while the handle is open "
     "is not seen: rebuild returns zero removals instead of refusing. Owner decision on the expected behaviour.",
 )
 def test_rebuild_on_damaged_collection_refuses_and_leaves_files(tmp_path):
     root = tmp_path / "db"
     db, _a, _ = build_two_collections(root)
     before = snapshot(root)
-    # Damage the vector file while the handle is open (outside Zenar).
+    # Damage the vector file while the handle is open (outside Charms).
     os.remove(root / "vectors" / "a.zvec")
     damaged = snapshot(root)
-    with pytest.raises(zenar.ZenarError):
+    with pytest.raises(charms.CharmsError):
         db.rebuild("a")
     assert snapshot(root) == damaged != before
     db.close()
@@ -140,7 +140,7 @@ def test_unreadable_catalog_refuses_open_and_changes_nothing(tmp_path):
         fh.write("{ not json")
     before = snapshot(root)
 
-    with pytest.raises(zenar.RecoveryError, match="catalog is unreadable"):
+    with pytest.raises(charms.RecoveryError, match="catalog is unreadable"):
         VectorDB(str(root))
     assert snapshot(root) == before
 
@@ -155,15 +155,15 @@ def test_repair_from_python_quarantines_then_opens(tmp_path):
     db.flush()
     db.close()
     shutil.copy(earlier_vectors, root / "vectors" / "a.zvec")
-    with pytest.raises(zenar.RecoveryError):
+    with pytest.raises(charms.RecoveryError):
         VectorDB(str(root))
 
-    report = zenar.repair_collection(str(root), "a")
+    report = charms.repair_collection(str(root), "a")
 
     assert report["collection"] == "a"
     assert report["documents_removed"] == [2]
     assert report["quarantine"] is not None
-    quarantine = zenar.read_quarantine(report["quarantine"])
+    quarantine = charms.read_quarantine(report["quarantine"])
     assert quarantine["collection"] == "a"
     assert [d["id"] for d in quarantine["documents"]] == [2]
     doc = quarantine["documents"][0]
@@ -179,7 +179,7 @@ def test_repair_with_nothing_to_do_writes_no_quarantine(tmp_path):
     db.close()
     before = snapshot(root)
 
-    report = zenar.repair_collection(str(root), "a")
+    report = charms.repair_collection(str(root), "a")
 
     assert report["documents_removed"] == []
     assert report["vectors_removed"] == []

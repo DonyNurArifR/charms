@@ -10,7 +10,7 @@ import pathlib
 import shutil
 import tempfile
 
-import zenar
+import charms
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "db_fixture"
 
@@ -23,7 +23,7 @@ def _copy_fixture():
 
 def test_fixture_opens_with_the_same_count_and_answers():
     expected = json.loads((FIXTURE / "expected.json").read_text())
-    db = zenar.VectorDB(_copy_fixture())
+    db = charms.VectorDB(_copy_fixture())
     c = db.get_collection("docs")
     assert c.count() == expected["count"]
     for case in expected["queries"]:

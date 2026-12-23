@@ -1,4 +1,4 @@
-# Zenar V1 progress
+# Charms V1 progress
 
 Living log. Updated at each milestone. Each entry records the evidence, not the claim.
 
@@ -8,13 +8,13 @@ Phase A (baseline and documentation accuracy).
 ## Team (Herdr workspace w6)
 | Role | Agent | Pane | Worktree / scope |
 |---|---|---|---|
-| Orchestrator | zenar_orchestrator | w6:p1 | docs, integration, decisions; shared checkout |
-| Rust worker | zenar_rust_worker | w6:p2 | `v1/rust-gate` worktree; lint and format fixes only |
-| Python worker | zenar_python_worker | w6:p3 | `v1/python-gate` worktree; lint, types, tests |
-| Reviewer | zenar_reviewer | w6:p4 | read-only, shared checkout |
+| Orchestrator | charms_orchestrator | w6:p1 | docs, integration, decisions; shared checkout |
+| Rust worker | charms_rust_worker | w6:p2 | `v1/rust-gate` worktree; lint and format fixes only |
+| Python worker | charms_python_worker | w6:p3 | `v1/python-gate` worktree; lint, types, tests |
+| Reviewer | charms_reviewer | w6:p4 | read-only, shared checkout |
 
 ## Baseline (measured, commit 307ceab)
-- `cargo test --locked -p zenar-core`: 136 unit passed, 28 integration passed, 2 ignored.
+- `cargo test --locked -p charms-core`: 136 unit passed, 28 integration passed, 2 ignored.
 - `pytest -q tests` on the existing `.venv` build: 108 passed, 1 skipped. The extension was not rebuilt, so
   its freshness against source is not verified.
 - Not yet run: fmt, clippy, ruff, mypy, maturin build, cargo deny, cargo audit, Windows, Intel macOS.
@@ -22,9 +22,9 @@ Phase A (baseline and documentation accuracy).
 ## Active tasks
 | ID | Task | Owner | State |
 |---|---|---|---|
-| R1 | fmt and clippy clean, tests pass, no behaviour change | zenar_rust_worker | assigned |
-| P1 | fresh venv, extension build, pytest, ruff, mypy | zenar_python_worker | assigned |
-| REV1 | independent verification of the audit | zenar_reviewer | assigned |
+| R1 | fmt and clippy clean, tests pass, no behaviour change | charms_rust_worker | assigned |
+| P1 | fresh venv, extension build, pytest, ruff, mypy | charms_python_worker | assigned |
+| REV1 | independent verification of the audit | charms_reviewer | assigned |
 | A1 | triage uncommitted benchmark work on bench/suite | orchestrator | not started |
 
 ## Completed
@@ -49,8 +49,8 @@ Phase A (baseline and documentation accuracy).
 ## Update: first worker cycle (2026-11-07)
 
 ### Results
-- R1 (Rust gate, worktree v1/rust-gate): `cargo fmt --check` clean. `cargo clippy --locked --workspace --all-targets -- -D warnings` clean with no code change. `cargo test --locked -p zenar-core`: 136 unit passed, 28 integration passed. Note: the worker reports 1 ignored where the orchestrator's baseline showed 2; not yet reconciled. The default python3 is 3.9, so PYO3_PYTHON=/opt/homebrew/bin/python3.12 was needed for cargo.
-- P1 (Python gate, worktree v1/python-gate): pytest reported 107 passed, 2 skipped (orchestrator baseline 108 / 1; under reconciliation in P2). ruff default rules: 36 findings, 6 remaining after lint fixes. mypy on python/zenar: no issues. stubtest: passes. No ruff or mypy config exists in pyproject.toml, and CI runs only stubtest.
+- R1 (Rust gate, worktree v1/rust-gate): `cargo fmt --check` clean. `cargo clippy --locked --workspace --all-targets -- -D warnings` clean with no code change. `cargo test --locked -p charms-core`: 136 unit passed, 28 integration passed. Note: the worker reports 1 ignored where the orchestrator's baseline showed 2; not yet reconciled. The default python3 is 3.9, so PYO3_PYTHON=/opt/homebrew/bin/python3.12 was needed for cargo.
+- P1 (Python gate, worktree v1/python-gate): pytest reported 107 passed, 2 skipped (orchestrator baseline 108 / 1; under reconciliation in P2). ruff default rules: 36 findings, 6 remaining after lint fixes. mypy on python/charms: no issues. stubtest: passes. No ruff or mypy config exists in pyproject.toml, and CI runs only stubtest.
 - REV1 (independent review, read-only): eight findings. One HIGH, one MEDIUM, two LOW-MEDIUM or LOW from the compaction thread, and docs items.
 
 ### Findings and status
@@ -67,9 +67,9 @@ Phase A (baseline and documentation accuracy).
 
 ### Additional release-gate items from the reviewer (to add to V1_RELEASE_CHECKLIST.md)
 - release.yml is not gated on ci.yml; a tag can ship without a green CI run.
-- release.yml's version check does not include zenar-core's Cargo.toml.
+- release.yml's version check does not include charms-core's Cargo.toml.
 - CHANGELOG "Unreleased" must become a dated version section before tagging.
-- The Python crate is built on stable only; MSRV 1.89 is tested only on zenar-core.
+- The Python crate is built on stable only; MSRV 1.89 is tested only on charms-core.
 - Docs-only commits skip CI through paths-ignore; the Sphinx build runs only on main.
 - CI runs Rust tests in debug only; release-mode concurrency behaviour is not exercised.
 
@@ -83,7 +83,7 @@ Branches (local only; nothing pushed): `v1/rust-gate` (85ababc), `v1/python-gate
 
 | ID | Result | Evidence |
 |---|---|---|
-| F1 (HIGH) | FIXED. `reconcile()` is queued as `Op::Reconcile`; open reconciles directly. | The regression test `reconcile_in_window_keeps_the_pending_group` fails before the fix (`is_clean()` assertion) and passes after. On the integration branch: `cargo test --locked -p zenar-core` 137 passed, 1 ignored; `--release` the same; 28 integration passed. Reviewer REV2: no blocking findings; the test-robustness item (R1) was fixed. |
+| F1 (HIGH) | FIXED. `reconcile()` is queued as `Op::Reconcile`; open reconciles directly. | The regression test `reconcile_in_window_keeps_the_pending_group` fails before the fix (`is_clean()` assertion) and passes after. On the integration branch: `cargo test --locked -p charms-core` 137 passed, 1 ignored; `--release` the same; 28 integration passed. Reviewer REV2: no blocking findings; the test-robustness item (R1) was fixed. |
 | F2 (MEDIUM) | OPEN, owner decision | Recovery policy for unexplained orphans. Not changed. |
 | F3, F4 | OPEN, not assigned | Compaction thread panic and lifetime. |
 | F6 | OPEN | Stale dimension error text in error.rs. |
@@ -98,11 +98,11 @@ Branches (local only; nothing pushed): `v1/rust-gate` (85ababc), `v1/python-gate
 ### Gates on v1/integration (run in the worktree)
 - `cargo fmt --all -- --check`: pass.
 - `cargo clippy --locked --workspace --all-targets -- -D warnings`: pass, 0 warnings.
-- `cargo test --locked -p zenar-core` (debug and release): pass.
+- `cargo test --locked -p charms-core` (debug and release): pass.
 - `cargo deny check`: pass (4 warnings: 3 license-not-encountered, 1 duplicate `syn`).
 - `cargo audit`: NOT RUN. Not installed; not installed by the team without approval.
-- `cargo check --locked -p zenar-python`: pass.
-- Python on the extension built from the integration worktree: default 108/1; test-hooks 109/0; `mypy python/zenar`: pass; `mypy.stubtest`: pass with the allowlist.
+- `cargo check --locked -p charms-python`: pass.
+- Python on the extension built from the integration worktree: default 108/1; test-hooks 109/0; `mypy python/charms`: pass; `mypy.stubtest`: pass with the allowlist.
 - `ruff check python tests`: 30 findings, not enforced by any config (no ruff config exists; CI does not run ruff). Remaining: stub PYI020/UP037 (quoted self-references), PYI041, RUF022; tests BLE001 (3, intentional), PLW0177 (3, intentional NaN tests).
 
 ### Not done
@@ -135,11 +135,11 @@ Integration branch `v1/integration`, local only. Nothing pushed, tagged, release
 | M1 thread-spawn failure leaves shutdown waiting forever | LOW to MEDIUM | fixed: spawn error clears the flag; shutdown wait bounded | e07cfbe |
 | F6 stale dimension message | LOW | fixed; test checks the message against the rule | 39db320 |
 | F7 ARCHITECTURE.md stale | LOW | rewritten against the code | cb37b2b, 7f92eb6 |
-| Release gating: release not gated on CI | release blocker | reusable CI gate, version check covers zenar-core, tagged commit must be on main | c2b56da |
+| Release gating: release not gated on CI | release blocker | reusable CI gate, version check covers charms-core, tagged commit must be on main | c2b56da |
 
 ### Gates on the final head (v1/integration, 4b0712b)
 - `cargo fmt --all -- --check`: pass. `cargo clippy --locked --workspace --all-targets -- -D warnings`: pass.
-- `cargo test --locked -p zenar-core`: 178 passed, 3 ignored (the two R1 scratch tests, owner decision, and one existing benchmark); 28 integration passed. Release build: same counts.
+- `cargo test --locked -p charms-core`: 178 passed, 3 ignored (the two R1 scratch tests, owner decision, and one existing benchmark); 28 integration passed. Release build: same counts.
 - `cargo audit` (0.22.2, Homebrew): no vulnerabilities in the lockfile. One allowed warning: unmaintained `paste` 1.0.15 (RUSTSEC-2024-0436).
 - `cargo deny check`: pass with 4 warnings (3 license-not-encountered, 1 duplicate `syn`) from the earlier run; re-run pending on the final head.
 - Python on the extension built from the integrated head: default build 129 passed, 1 skipped, 1 xfailed; `--features test-hooks` 130 passed. mypy and stubtest pass.
@@ -163,4 +163,4 @@ Integration branch `v1/integration`, local only. Nothing pushed, tagged, release
 - Evidence: tags v0.1.0, v0.1.1, v0.1.2 (patch releases for fixes), v0.2.0 (minor, format change to v3). CHANGELOG states semantic versioning while pre-1.0.
 - The unreleased work changes what users see: a database that opened before can now refuse (fail-closed recovery), `rebuild()` now refuses instead of repairing, and writes wait for pending readers. Under the project's own pre-1.0 convention, that is a minor bump: **0.3.0**.
 - Decision (2026-12-23): the first stable release is **1.0.0**, per the owner. H2 is fixed. M2 is a documented V1 limit. Power-loss is still untested on hardware; that is an accepted, documented risk for 1.0.0, not a closed item. Windows and Intel macOS CI have run on this code.
-- A version bump must change pyproject.toml, python/zenar/__init__.py, crates/zenar-python/Cargo.toml and crates/zenar-core/Cargo.toml. The release workflow now checks all four match the tag.
+- A version bump must change pyproject.toml, python/charms/__init__.py, crates/charms-python/Cargo.toml and crates/charms-core/Cargo.toml. The release workflow now checks all four match the tag.

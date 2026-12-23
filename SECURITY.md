@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Zenar is pre-1.0. Security fixes go into the latest release only.
+Charms is pre-1.0. Security fixes go into the latest release only.
 
 | Version | Supported |
 |---|---|

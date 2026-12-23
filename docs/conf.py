@@ -1,8 +1,8 @@
-"""Sphinx configuration for the Zenar documentation site."""
+"""Sphinx configuration for the Charms documentation site."""
 
-project = "Zenar"
-copyright = "2026, Zenar contributors"
-author = "Zenar contributors"
+project = "Charms"
+copyright = "2026, Charms contributors"
+author = "Charms contributors"
 
 extensions = ["myst_parser"]
 source_suffix = {".md": "markdown"}

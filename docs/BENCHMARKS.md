@@ -6,7 +6,7 @@ Each search row is the p50 / p95 / p99 of 200 random queries. Each run uses a fr
 The sections below give the current measurements. The other examples are `filter_profile` (filter steps alone) and
 `compound_breakdown` (compound filter split into its steps). Reproduction commands are in each section.
 
-## Current backend: Zenar document store
+## Current backend: Charms document store
 
 Reference machine: Apple arm64 laptop, macOS. Release build. Dimension 384, 4-bit TurboVec, top-10 results.
 Search rows are p50 / p95 / p99 over 200 random queries. Each run uses a fresh database directory. The runs were made on an
@@ -16,8 +16,8 @@ Reproduce (the second command reopens the database that `bench` keeps in the dir
 
 ```sh
 D=$(mktemp -d)
-cargo run --release -p zenar-core --example bench -- 1000000 384 "$D"
-cargo run --release -p zenar-core --example reopen_bench -- "$D" 1000000 384
+cargo run --release -p charms-core --example bench -- 1000000 384 "$D"
+cargo run --release -p charms-core --example reopen_bench -- "$D" 1000000 384
 ```
 
 ### Ingest (`add_many`, batches of 1000)
@@ -98,7 +98,7 @@ top results (`tests/test_fixture_compat.py`). The memory rise is largest at smal
 ### Metadata memory after open (1M documents, 3 fields, tiny vectors)
 
 Current resident memory in a fresh process: 225 MB before the presence list was removed, 206 MB after. The on-disk log
-was 257 MB, about 270 bytes per document. The largest remaining in-memory item is a second id map: Zenar keeps one from
+was 257 MB, about 270 bytes per document. The largest remaining in-memory item is a second id map: Charms keeps one from
 id to row, and TurboVec keeps its own. Removing either needs a change to the library or the layout.
 
 ### Memory, 1M rows, dim 384
@@ -417,8 +417,8 @@ in the concurrent write path. Its cause is not yet identified, and it is the lar
 ### Search under concurrent writes: bounded over-fetch (`bench_search_workload`)
 
 The production crate, 200,000 live documents, dimension 64, 8 reader threads running unfiltered top-10 searches, and one
-writer adding batches of the stated size, for 5 s. Reproduce with `BATCH=1000 cargo test --release -p zenar-core
-bench_search_workload -- --ignored --nocapture` (the test is in `crates/zenar-core/src/bench_search.rs`; `HOT=8` adds the
+writer adding batches of the stated size, for 5 s. Reproduce with `BATCH=1000 cargo test --release -p charms-core
+bench_search_workload -- --ignored --nocapture` (the test is in `crates/charms-core/src/bench_search.rs`; `HOT=8` adds the
 adversarial case). Transient is the peak heap minus the heap at the end of the window, so retained data growth is not
 counted. "Before" is commit `27535e5`, which searches with `k = top_k + pending`. "After" searches with
 `k = top_k + min(pending, 64)` and retries with the full `k` only when fewer than `top_k` committed results come back and
@@ -468,7 +468,7 @@ the lock once every few seconds. The fix is writer-preference admission for the 
 `collection.rs`, described in `docs/CONCURRENCY.md`). Both sides below were measured on this machine, macOS arm64,
 release build, the same harness and 200,000 live documents, dimension 64, top_k 10, 5 s per run. "Before" is `ff1f825`,
 run from a worktree with the same harness. Reproduce with `READERS=1 WRITERS=1 BATCH=1000 cargo test --release -p
-zenar-core bench_search_workload -- --ignored --nocapture`. Where a row has repeats, the value is the median of the runs.
+charms-core bench_search_workload -- --ignored --nocapture`. Where a row has repeats, the value is the median of the runs.
 Run-to-run spread on this machine is about 5 to 10% for throughput and up to 20% for reader throughput at low reader
 counts.
 

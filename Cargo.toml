@@ -1,6 +1,6 @@
 [workspace]
 members = [
-    "crates/zenar-core",
-    "crates/zenar-python",
+    "crates/charms-core",
+    "crates/charms-python",
 ]
 resolver = "2"

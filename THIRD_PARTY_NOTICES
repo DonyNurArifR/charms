@@ -1,9 +1,9 @@
-Zenar's Python extension statically links the third-party crates listed below. Each
+Charms's Python extension statically links the third-party crates listed below. Each
 license requires its notice and license text to accompany the binary. Those are reproduced
-here, grouped by crate. Zenar is not affiliated with any of these projects.
+here, grouped by crate. Charms is not affiliated with any of these projects.
 
 Generated from the locked dependency graph (`cargo metadata --locked`, normal dependencies of
-zenar-python). Regenerate after any dependency change.
+charms-python). Regenerate after any dependency change.
 
 ================================================================================
 Crates and licenses

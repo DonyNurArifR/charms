@@ -3,8 +3,8 @@
 import random
 import tempfile
 
+import charms
 import pytest
-import zenar
 
 jsonschema = pytest.importorskip("jsonschema")
 
@@ -30,7 +30,7 @@ def _random_where(rng, depth=0):
 
 def test_every_where_the_schema_accepts_the_parser_accepts():
     rng = random.Random(9)
-    db = zenar.VectorDB(tempfile.mkdtemp())
+    db = charms.VectorDB(tempfile.mkdtemp())
     c = db.create_collection("p", dimension=3)
     c.add_many([
         {"id": i, "vector": [1.0, 0.0, 0.0], "text": "t", "metadata": {
@@ -51,7 +51,7 @@ def test_every_where_the_schema_accepts_the_parser_accepts():
             continue
         try:
             c.retrieve([1.0, 0.0, 0.0], where=where, scope={"tenant": "A"})
-        except zenar.InvalidFilterError:
+        except charms.InvalidFilterError:
             promised_but_refused.append(where)
     assert promised_but_refused == [], promised_but_refused[:3]
     db.close()

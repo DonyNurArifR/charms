@@ -5,6 +5,9 @@ project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the
 
 ## 1.0.0 (unreleased)
 
+### Changed (breaking: rename)
+- The project is renamed from Zenar to **Charms**. Names that change: the Python package and import (`import charms`), the error class (`CharmsError`), the native module (`charms._charms`), the default database folder (`./charms`, was `./zenar`), and the Rust crates (`charms-core`, `charms-python`). The old names are not kept as aliases. Older entries in this changelog keep the name they were released under.
+
 ### Added
 - `Collection::set_lock_trace` and `take_lock_trace` record every exclusive hold of the collection lock: the operation,
   the wait, the hold and the filesystem time inside it (`LockEvent`). A diagnostic; off by default.

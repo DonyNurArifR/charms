@@ -4,7 +4,7 @@
 
 ## How it was checked
 
-- [ ] `cargo test -p zenar-core` passes
+- [ ] `cargo test -p charms-core` passes
 - [ ] `pytest -q tests` passes after `maturin develop --release`
 - [ ] `cargo fmt --all -- --check` and `cargo clippy --workspace -- -D warnings` pass
 - [ ] Docs updated if behaviour or numbers changed (`docs/`, `BENCHMARKS.md`)

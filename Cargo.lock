@@ -55,6 +55,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 
 [[package]]
+name = "charms-core"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "turbovec",
+]
+
+[[package]]
+name = "charms-python"
+version = "1.0.0"
+dependencies = [
+ "charms-core",
+ "chrono",
+ "pyo3",
+ "serde_json",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -762,27 +783,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7837d08f69c77cf6b07689544538e017c1bfcf57e34b4c0ff58e6c2cd3b37091"
 dependencies = [
  "windows-link",
-]
-
-[[package]]
-name = "zenar-core"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "thiserror",
- "turbovec",
-]
-
-[[package]]
-name = "zenar-python"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "pyo3",
- "serde_json",
- "zenar-core",
 ]
 
 [[package]]

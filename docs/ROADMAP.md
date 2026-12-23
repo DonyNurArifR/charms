@@ -64,7 +64,7 @@ not. Items marked done are verified in the code and the test suite; the tests ar
    the replay, and it would need its own recovery rules. Not started.
 3. **Power-loss behaviour is not tested on hardware.** The process-level crash tests and the byte-level torn-record tests
    pass. Real power loss needs a test rig.
-4. **Two id maps.** Zenar's `by_id` and TurboVec's id map together cost about 70 MB per 1M documents. Removing one needs a
+4. **Two id maps.** Charms's `by_id` and TurboVec's id map together cost about 70 MB per 1M documents. Removing one needs a
    TurboVec change.
 5. **Single process only.** A second process gets `DatabaseLockedError`. A server process would remove that limit.
 6. **Intel macOS wheel: cross-built, not run.** The x86_64 wheel builds here (tag `macosx_10_12_x86_64`, the native module is

@@ -10,7 +10,7 @@
 ```
 
 The document log is the source of truth for documents. TurboVec holds the vectors. The log holds no vectors, so
-**a lost index file cannot be rebuilt by Zenar**. Its vectors must be re-added from your source data.
+**a lost index file cannot be rebuilt by Charms**. Its vectors must be re-added from your source data.
 
 Indexes (per metadata field) live in memory. They are rebuilt from the log on open.
 
@@ -155,7 +155,7 @@ database lock, so the database must be closed, and then:
 1. Checks the collection the same way the open does, and finds every document and vector that the open refuses. This
    step only reads, and so does the settling of an interrupted compaction as it is planned.
 2. Writes a **quarantine** under `<root>/quarantine/<name>-NNNN/`. It is the first write of the repair, and it comes
-   before anything is removed or changed. It holds a copy of the index file as it was (byte for byte; Zenar keeps the
+   before anything is removed or changed. It holds a copy of the index file as it was (byte for byte; Charms keeps the
    quantized index, not the original vectors, so this copy is the only record of the removed vectors), the torn tail of
    the log (the bytes past its last valid frame, which step 3 truncates), and `manifest.json` with each removed
    document's id, text and metadata, and the removed vector ids. Each file is synced and renamed into place, the
@@ -204,7 +204,7 @@ again once the delete is synced.
 
 ## Consistency across the two files
 
-A write changes two files: the vector index and the document log. Zenar does not make them one atomic transaction. No
+A write changes two files: the vector index and the document log. Charms does not make them one atomic transaction. No
 journal covers both files, and the operating system does not offer a transaction across two files. Each operation
 instead follows a fixed order of durable steps, and the rules on open decide what a crash can leave behind.
 
@@ -262,7 +262,7 @@ applied. Retrying an add that was applied returns `DuplicateId`.
 - After `flush()` returns, or after an add with `durable=True` or an `add_many` returns, the data survives a process
   crash and a power loss, as far as the platform's `fsync` holds. Power loss has not been tested on hardware.
 - After `delete` returns `Ok`, the deletion survives, with the same caveat.
-- `add_many` is all or nothing across a process crash and across errors Zenar reports. A power loss during it can leave
+- `add_many` is all or nothing across a process crash and across errors Charms reports. A power loss during it can leave
   a prefix of the batch.
 - Each collection is separate. `db.flush()` syncs the collections one after another. There is no transaction across
   collections, and none across several calls.
@@ -274,7 +274,7 @@ applied. Retrying an add that was applied returns `DuplicateId`.
 - A vector index that is lost cannot be rebuilt from the log, because the log holds no vectors. Opening refuses, and the
   vectors have to be added again from the source data.
 - Each collection's index and log are checked against each other only on open. A file changed by another process while
-  Zenar is open is not detected until the next open.
+  Charms is open is not detected until the next open.
 
 ## Durability policy
 
@@ -341,4 +341,4 @@ hardware.
 ## Index file format
 
 TurboVec `IdMapIndex` v7 snapshot, written with `sync()` (temp file, sync, atomic rename). The file stores the padded
-dimension. Zenar keeps the logical dimension in the catalog.
+dimension. Charms keeps the logical dimension in the catalog.

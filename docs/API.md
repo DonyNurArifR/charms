@@ -1,7 +1,7 @@
-# Zenar Python API
+# Charms Python API
 
 ```python
-from zenar import VectorDB, field as f
+from charms import VectorDB, field as f
 
 with VectorDB("./data") as db:                       # flushes and releases the lock on exit
     docs = db.create_collection("docs", dimension=3)  # dimension optional, bit_width=4 default
@@ -14,14 +14,14 @@ with VectorDB("./data") as db:                       # flushes and releases the 
 
 | Method | Notes |
 |---|---|
-| `VectorDB(path=None, durable=False)` | Opens or creates a database directory. With no `path`, the database lives in `./zenar` in the current directory, created if missing. An explicit `path` is used exactly as given, and created if missing. Raises `DatabaseLockedError` if already open. `durable=True` syncs the index and the document log on every add. Power-safe per add, at about 7 ms per row. Use `add_many` batches instead when you can. |
+| `VectorDB(path=None, durable=False)` | Opens or creates a database directory. With no `path`, the database lives in `./charms` in the current directory, created if missing. An explicit `path` is used exactly as given, and created if missing. Raises `DatabaseLockedError` if already open. `durable=True` syncs the index and the document log on every add. Power-safe per add, at about 7 ms per row. Use `add_many` batches instead when you can. |
 | `create_collection(name, dimension=None, bit_width=4)` | `dimension=None` is inferred from the first `add`. `bit_width` is 2, 3 or 4. |
 | `get_collection(name)` / `list_collections()` | |
 | `drop_collection(name)` | Deletes documents and the vector file. |
 | `rebuild(name)` | Checks one open collection: the log and the index must agree, with no interrupted tail. A mismatch raises `RecoveryError`, and nothing is removed. Queued behind writes already in flight, including an add still syncing its log. |
 | `recovery_report()` | Tail repairs made when the database was opened. |
-| `repair_collection(path, name)` (Rust; Python as `zenar.repair_collection`, returning a dict) | Removes what open refuses, for a closed database. Writes a quarantine first, then removes exactly what it lists. Returns `RepairReport`: the removed ids and the quarantine directory, or no quarantine when there was nothing to remove. |
-| `read_quarantine(dir)` (Rust; Python as `zenar.read_quarantine`, returning a dict) | Reads a quarantine: the removed documents with their text and metadata, the removed vector ids, and the index file as it was before the repair. |
+| `repair_collection(path, name)` (Rust; Python as `charms.repair_collection`, returning a dict) | Removes what open refuses, for a closed database. Writes a quarantine first, then removes exactly what it lists. Returns `RepairReport`: the removed ids and the quarantine directory, or no quarantine when there was nothing to remove. |
+| `read_quarantine(dir)` (Rust; Python as `charms.read_quarantine`, returning a dict) | Reads a quarantine: the removed documents with their text and metadata, the removed vector ids, and the index file as it was before the repair. |
 | `stats()` | Per-collection row counts. |
 | `flush()` | Syncs the index and the document log of every collection. Every add made before it returns survives a process crash and a power loss. |
 | `close()` / `with` | Flushes and releases the lock. |
@@ -35,7 +35,7 @@ with VectorDB("./data") as db:                       # flushes and releases the 
 | `get(id)` / `get_many(ids)` | Return dicts `{id, text, metadata}`, or `None` / skipped ids. Vectors are not returned. |
 | `delete(id)` | Removes the vector from the index and syncs before returning. Raises `VectorNotFoundError` if absent. |
 | `delete_many(ids)` | Deletes many ids atomically with one index sync and one log sync: all of them are deleted, or none is. Use this for bulk deletes. |
-| `search(vector, top_k=10, filter=None, **equality)` | Returns `[{id, score, text, metadata}]`, best first. Returns `top_k` results when that many committed documents match. Documents added by a write that has not returned yet are not returned. The score is the inner product of the query and the stored vector, the only metric Zenar supports. |
+| `search(vector, top_k=10, filter=None, **equality)` | Returns `[{id, score, text, metadata}]`, best first. Returns `top_k` results when that many committed documents match. Documents added by a write that has not returned yet are not returned. The score is the inner product of the query and the stored vector, the only metric Charms supports. |
 | `name`, `count()`, `stats()`, `dimension`, `bit_width` | `name` is the collection's name. |
 | `calibrate(sample)` | Fits the quantizer from a flat sample of `n * dimension` floats. See below. |
 
@@ -82,7 +82,7 @@ your vectors, at least 256 of them (`n * dimension` floats).
 
 ## Errors
 
-Every error inherits from `zenar.ZenarError`:
+Every error inherits from `charms.CharmsError`:
 
 `CollectionNotFoundError`, `CollectionClosedError`, `CollectionAlreadyExistsError`, `InvalidCollectionNameError`,
 `DimensionMismatchError`, `DuplicateIdError`, `VectorNotFoundError`, `InvalidVectorError`,
@@ -95,7 +95,7 @@ Every error inherits from `zenar.ZenarError`:
 until the database is reopened. A failed write that was cleanly undone leaves the collection usable, but the write may
 still have been applied. Check with `get()` before retrying (STORAGE.md, "What a failure leaves behind").
 
-`RecoveryError` on open means a file was removed, truncated or damaged outside Zenar, or the document log and the vector index
+`RecoveryError` on open means a file was removed, truncated or damaged outside Charms, or the document log and the vector index
 disagree in a way that an interrupted write cannot explain. The message names the collection, the file, the counts and up to
 five ids. The open is refused and nothing is changed. A vector file that cannot be parsed raises `PersistenceError` instead;
 one that parses but is shorter than at its last sync raises `RecoveryError`. The open is refused and the
@@ -109,7 +109,7 @@ except as STORAGE.md describes for errors after a sync.
 `VectorDB` for as long as you use its collections. A collection handle cannot write after its database is closed, since
 such a write would look successful and then be lost.
 
-Catch `ZenarError` to handle any library error.
+Catch `CharmsError` to handle any library error.
 
 ## Agent tools
 
@@ -196,7 +196,7 @@ The tool name must be 1 to 64 letters, digits, `_` or `-`. Any other name is ref
 
 - Document text is data. If it can contain instructions written by someone else, do not present it to the model as
   instructions. Keep it inside a clearly marked data section.
-- `retrieve` does not embed text. Zenar does not cap `top_k`: it returns at most the number of matching documents.
+- `retrieve` does not embed text. Charms does not cap `top_k`: it returns at most the number of matching documents.
   A very large result is still expensive to send to a model, so cap `top_k` in your application when you forward the
   model's arguments.
 - A scope is only as strong as the value you pass. Derive it from the authenticated user, not from the model's output.
