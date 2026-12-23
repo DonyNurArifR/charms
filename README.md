@@ -114,6 +114,10 @@ Not done:
 - **Agent tools** depend on the model. With local models, filters are sometimes sent as text (Charms decodes them) or
   drop conditions. Accuracy against hosted models is not measured (docs/API.md, Agent tools).
 
+## The spells
+
+Each feature is named after a spell from the books. See [docs/SPELLS.md](docs/SPELLS.md) for the full list.
+
 ## Contributing
 
 See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
