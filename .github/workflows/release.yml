@@ -66,7 +66,9 @@ jobs:
         with:
           target: ${{ matrix.target }}
           args: --release --locked --out dist
-          manylinux: auto
+          # manylinux 2_28 has a binutils that accepts the property notes current Rust emits. The default
+          # (2014 image, GCC 4.8.5) fails to link the aarch64 wheel.
+          manylinux: 2_28
       # Install the built wheel in a fresh venv and run one real round trip, the way a user would.
       - name: Install the wheel and check it
         shell: bash
