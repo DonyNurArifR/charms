@@ -1,9 +1,9 @@
 # Changelog
 
 All notable changes to Zenar. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
-project follows [semantic versioning](https://semver.org/) while it is pre-1.0.
+project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release.
 
-## 0.3.0 (unreleased)
+## 1.0.0 (unreleased)
 
 ### Added
 - `Collection::set_lock_trace` and `take_lock_trace` record every exclusive hold of the collection lock: the operation,

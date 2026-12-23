@@ -162,5 +162,5 @@ Integration branch `v1/integration`, local only. Nothing pushed, tagged, release
 ### Version recommendation (decision 4; not applied)
 - Evidence: tags v0.1.0, v0.1.1, v0.1.2 (patch releases for fixes), v0.2.0 (minor, format change to v3). CHANGELOG states semantic versioning while pre-1.0.
 - The unreleased work changes what users see: a database that opened before can now refuse (fail-closed recovery), `rebuild()` now refuses instead of repairing, and writes wait for pending readers. Under the project's own pre-1.0 convention, that is a minor bump: **0.3.0**.
-- Not 1.0.0 yet: H2 and M2 are open, power-loss is untested on hardware, Windows CI has not run this branch, and the Intel wheel is not verified until the release smoke job runs on GitHub.
+- Decision (2026-12-23): the first stable release is **1.0.0**, per the owner. H2 is fixed. M2 is a documented V1 limit. Power-loss is still untested on hardware; that is an accepted, documented risk for 1.0.0, not a closed item. Windows and Intel macOS CI have run on this code.
 - A version bump must change pyproject.toml, python/zenar/__init__.py, crates/zenar-python/Cargo.toml and crates/zenar-core/Cargo.toml. The release workflow now checks all four match the tag.

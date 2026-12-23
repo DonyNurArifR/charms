@@ -4,14 +4,14 @@ build-backend = "maturin"
 
 [project]
 name = "zenar"
-version = "0.3.0"
+version = "1.0.0"
 description = "Embedded vector database with typed metadata filtering (TurboVec + document log)"
 readme = "README.md"
 license = { text = "MIT OR Apache-2.0" }
 requires-python = ">=3.10"
 keywords = ["vector database", "embedded", "filtering", "rag", "turbovec"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "License :: OSI Approved :: MIT License",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: MacOS",
