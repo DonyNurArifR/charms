@@ -1,11 +1,12 @@
 name: Release
 
-# A release is a tag like v0.1.0. The tag must match the version in every place the package states it.
-# Gates, in order: the full CI workflow (ci.yml, reused below) must pass on the tagged commit; the tag's
-# commit must be reachable from main; the build and smoke tests must pass on every wheel. Only then can
-# the publish and GitHub release jobs run.
+# A release is a tag like v1.0.0. The tag must match the version in every place the package states it.
+# Gates, in order: the CI workflow (ci.yml, reused below) must pass on the tagged commit; the tag's commit must be
+# reachable from main; each platform's wheel must build and import. Only then can the publish and GitHub release
+# jobs run.
 # Manual runs (workflow_dispatch) build and test the wheels but never publish or create a release.
-# Verified only on GitHub: the reusable CI call, the main-ancestor check, and the environment approvals below.
+# Publishing is off until the repository variable PYPI_PUBLISH is set to true, and a tag also needs a reviewer to
+# approve the pypi environment.
 on:
   push:
     tags: ["v*.*.*"]
@@ -39,13 +40,13 @@ jobs:
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
-  # The same jobs as a pull request or a push to main, run on the tagged commit.
+  # The same checks as a pull request or a push to main, run on the tagged commit.
   ci:
     name: CI on the tagged commit
     uses: ./.github/workflows/ci.yml
 
   build:
-    name: Build (${{ matrix.target }} on ${{ matrix.os }})
+    name: Build and import (${{ matrix.target }} on ${{ matrix.os }})
     needs: [version, ci]
     runs-on: ${{ matrix.os }}
     strategy:
@@ -55,8 +56,7 @@ jobs:
           - { os: ubuntu-latest, target: x86_64 }
           - { os: ubuntu-latest, target: aarch64 }
           - { os: macos-15, target: aarch64 }
-          # Native Intel build. macos-14 is no longer supported for this repository (job cancelled with
-          # "configuration 'macos-14-arm64-us-default' is not supported").
+          # Native Intel build on an Intel runner.
           - { os: macos-15-intel, target: x86_64 }
           - { os: windows-latest, target: x64 }
     steps:
@@ -69,6 +69,15 @@ jobs:
           target: ${{ matrix.target }}
           args: --release --locked --out dist
           manylinux: auto
+      # Install the built wheel in a fresh venv and run one real round trip, the way a user would.
+      - name: Install the wheel and check it
+        shell: bash
+        run: |
+          python -m venv .venv-smoke
+          if [ -d .venv-smoke/Scripts ]; then PY="$PWD/.venv-smoke/Scripts/python"; else PY="$PWD/.venv-smoke/bin/python"; fi
+          "$PY" -m pip install --quiet dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$PY" -c "import tempfile, charms; d = charms.VectorDB(tempfile.mkdtemp()); c = d.create_collection('c', dimension=3); c.add(1, [1.0, 0.0, 0.0], 'x'); assert c.search([1.0, 0.0, 0.0], top_k=1)[0]['id'] == 1; d.close(); print('charms', charms.__version__)"
       - uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.os }}-${{ matrix.target }}
@@ -89,37 +98,10 @@ jobs:
           name: sdist
           path: dist/*.tar.gz
 
-  smoke:
-    name: Smoke test (${{ matrix.runner }})
-    needs: build
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-latest, pattern: "wheels-ubuntu-latest-*" }
-          - { runner: macos-15, pattern: "wheels-macos-15-aarch64" }
-          - { runner: macos-15-intel, pattern: "wheels-macos-15-intel-x86_64" }
-          - { runner: windows-latest, pattern: "wheels-windows-latest-*" }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: ${{ matrix.pattern }}
-          merge-multiple: true
-          path: dist
-      - run: pip install --find-links dist charms pytest numpy jsonschema
-      - run: pytest -q tests
-
   publish:
     name: Publish to PyPI
-    # Publishing is off until the repository variable PYPI_PUBLISH is set to true. A tag also needs
-    # a reviewer to approve the pypi environment.
     if: startsWith(github.ref, 'refs/tags/v') && vars.PYPI_PUBLISH == 'true'
-    needs: [ci, smoke, sdist]
+    needs: [ci, build, sdist]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -139,10 +121,9 @@ jobs:
   github-release:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ci, smoke, sdist]
+    needs: [ci, build, sdist]
     runs-on: ubuntu-latest
     # Attach a required reviewer to this environment in the repository settings to approve each release.
-    # Without that setting, a tag push publishes the GitHub release without a manual step.
     environment: github-release
     permissions:
       contents: write

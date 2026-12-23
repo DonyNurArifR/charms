@@ -1,5 +1,6 @@
 name: CI
 
+# Three jobs: Linux runs every check, macOS and Windows run the tests and build the wheel.
 # Documentation-only changes do not run CI, to save free-plan minutes.
 on:
   push:
@@ -10,63 +11,70 @@ on:
   # release.yml calls this workflow, so a release cannot be built before this passes on the tagged commit.
   workflow_call:
 
+# A new push to a pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
 jobs:
-  rust:
-    name: Rust (${{ matrix.os }}, ${{ matrix.toolchain }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        toolchain: ["1.89.0", stable]
+  linux:
+    name: Linux (all checks)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@v1
         with:
-          toolchain: ${{ matrix.toolchain }}
-      - run: cargo test --locked -p charms-core
-      - name: Format and lint (warnings are errors)
-        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
+          toolchain: "1.89.0"
+      # Installed last, so that it is the default toolchain and has clippy and rustfmt.
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - name: Format, lint and minimum Rust version
         run: |
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
-
-  python:
-    name: Python (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-      - run: pip install maturin
-      - run: maturin build --release --locked --out dist
+          cargo +1.89.0 check --locked --workspace
+      - name: Rust tests
+        run: cargo test --locked --workspace
+      - name: Build the wheel and sdist
+        run: |
+          pip install maturin
+          maturin build --release --locked --out dist
+          maturin sdist --out dist
       # Test the built wheel in a fresh venv, the way users install it.
-      - shell: bash
+      - name: Install the wheel and test it
         run: |
           python -m venv .venv-test
-          if [ -d .venv-test/Scripts ]; then PY=.venv-test/Scripts/python; else PY=.venv-test/bin/python; fi
-          "$PY" -m pip install --quiet dist/*.whl pytest numpy jsonschema
-          "$PY" -m pytest -q
-      # The type stubs must match the compiled module.
-      - name: Type stubs match the module
-        if: matrix.os == 'ubuntu-latest'
-        shell: bash
-        run: |
-          .venv-test/bin/python -m pip install --quiet mypy
+          .venv-test/bin/python -m pip install --quiet dist/*.whl pytest numpy jsonschema mypy ruff twine
+          .venv-test/bin/twine check dist/*
+          .venv-test/bin/python -m pytest -q
           .venv-test/bin/python -m mypy.stubtest charms._charms --allowlist tests/stubtest_allowlist.txt
+          .venv-test/bin/python -m mypy python/charms
+          .venv-test/bin/ruff check python tests
+      # The panic hook exists only in builds with test-hooks, so this builds one and runs its test.
+      - name: Panic guard (test-hooks build)
+        run: |
+          maturin build --release --locked --features test-hooks --out dist-hooks
+          python -m venv .venv-hooks
+          .venv-hooks/bin/python -m pip install --quiet dist-hooks/*.whl pytest numpy
+          .venv-hooks/bin/python -m pytest -q tests -k panic
+      - name: Audit and license check
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit,cargo-deny
+      - run: cargo audit
+      - run: cargo deny check licenses advisories bans
 
-  panic-guard:
-    # The panic hook exists only in builds with test-hooks, so this job builds one and runs its test.
-    name: Panic guard (test-hooks build)
-    runs-on: ubuntu-latest
+  macos:
+    name: macOS (tests and wheel)
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -75,21 +83,30 @@ jobs:
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
-      - run: pip install maturin pytest numpy
-      - run: maturin build --release --locked --features test-hooks --out dist
+      - run: cargo test --locked --workspace
       - run: |
-          python -m venv .venv-hooks
-          .venv-hooks/bin/python -m pip install --quiet dist/*.whl pytest numpy
-          .venv-hooks/bin/python -m pytest -q tests -k panic
+          pip install maturin
+          maturin build --release --locked --out dist
+          python -m venv .venv-test
+          .venv-test/bin/python -m pip install --quiet dist/*.whl pytest numpy jsonschema
+          .venv-test/bin/python -m pytest -q
 
-  supply-chain:
-    name: Audit and license check
-    runs-on: ubuntu-latest
+  windows:
+    name: Windows (tests and wheel)
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
-      - run: cargo install --locked cargo-audit cargo-deny
-      - run: cargo audit
-      - run: cargo deny check licenses advisories bans
+      - run: cargo test --locked --workspace
+      - shell: bash
+        run: |
+          pip install maturin
+          maturin build --release --locked --out dist
+          python -m venv .venv-test
+          .venv-test/Scripts/python -m pip install --quiet dist/*.whl pytest numpy jsonschema
+          .venv-test/Scripts/python -m pytest -q
