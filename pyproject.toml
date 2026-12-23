@@ -25,10 +25,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/DonyNurArifR/zenar"
-Repository = "https://github.com/DonyNurArifR/zenar"
-Issues = "https://github.com/DonyNurArifR/zenar/issues"
-Changelog = "https://github.com/DonyNurArifR/zenar/blob/main/README.md#project-status"
+Homepage = "https://github.com/DonyNurArifR/charms"
+Repository = "https://github.com/DonyNurArifR/charms"
+Issues = "https://github.com/DonyNurArifR/charms/issues"
+Changelog = "https://github.com/DonyNurArifR/charms/blob/main/README.md#project-status"
 
 [project.optional-dependencies]
 test = ["pytest>=8", "numpy>=1.24"]

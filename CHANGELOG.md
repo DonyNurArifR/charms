@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Zenar. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
+All notable changes to Charms (formerly Zenar, for the entries before 1.0.0). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release.
 
 ## 1.0.0 (unreleased)
@@ -20,7 +20,7 @@ project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the
 - `repair_collection(path, name)` removes what opening refuses, for a closed database. It writes a quarantine first: the
   index file as it was, byte for byte, and a manifest with each removed document's text and metadata. Each repair step
   is interruption-safe, and a repeated repair finishes the job. `read_quarantine(dir)` reads a quarantine back. Both are
-  available in Rust and Python (`zenar.repair_collection(path, name)`, `zenar.read_quarantine(dir)`), and return dicts.
+  available in Rust and Python (`charms.repair_collection(path, name)`, `charms.read_quarantine(dir)`), and return dicts.
 - Fixed: a group of adds that was synced is now recorded as durable before it is acknowledged. Before, a corrupt length
   in that group could be read as a torn tail, and its acknowledged documents were truncated on open without an error.
   Now such an open is refused. Cost: `add_many` (and durable adds) make one extra catalog write per group; in a
