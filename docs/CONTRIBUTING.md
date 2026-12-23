@@ -41,5 +41,15 @@ The Python binding needs an interpreter (3.10 or newer) at build time. Point PyO
    `Cargo.lock` with `cargo build`. Add the release to `CHANGELOG.md`.
 2. Merge it to `main` with a commit message that does **not** contain `[skip ci]`. GitHub skips every workflow for a
    push whose head commit has that marker, and a tag push counts. The release workflow then never runs.
-3. Tag the merge commit as `vX.Y.Z` and push the tag. The release workflow builds, smoke-tests, and creates the
-   GitHub release. Publishing to PyPI stays off until the `PYPI_PUBLISH` repository variable is `true`.
+3. Tag the merge commit as `vX.Y.Z` and push the tag. The release workflow runs the CI checks on the tagged commit,
+   builds each wheel and checks that it imports, builds the sdist, and creates the GitHub release. Publishing to PyPI
+   stays off until the `PYPI_PUBLISH` repository variable is `true`.
+
+## Continuous integration
+
+CI runs when a change lands on `main` and when a release is tagged. Pushes to a branch and pull requests do not start
+it, to save minutes on the free plan. Run the checks locally before opening a pull request. Linux runs every check, and
+Windows runs the tests and builds the wheel. macOS is not in CI or in the release builds: GitHub's macOS runners often
+do not start, and macOS is Unix, so the Linux build covers it. macOS users build from the sdist.
+
+Merges to `main` go through a pull request. The owner is the only account that can merge.
