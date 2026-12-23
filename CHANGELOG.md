@@ -1,12 +1,19 @@
 # Changelog
 
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
-project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release.
+project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
-## 1.0.0 (unreleased)
+## 1.1.0
+
+### Changed
+- Database files use the extensions `.cdocs` for the document log (`docs/<name>.cdocs`) and `.cvec` for the vector index (`vectors/<name>.cvec`). Earlier builds, including 1.0.0, wrote `.zdocs` and `.zvec`. Opening such a database renames each file to its new name, inside its own folder, and syncs the folder. The contents do not change.
+- A collection that has both names is refused, and nothing is renamed. Remove the file that is not current by hand, then open again.
+- A database opened by 1.1.0 has the new names. Opening it with 1.0.0 needs the files renamed back.
+
+## 1.0.0
 
 ### Changed (breaking: rename)
-- The project is renamed from Zenar to **Charms**. Names that change: the Python package and import (`import charms`), the error class (`CharmsError`), the native module (`charms._charms`), the default database folder (`./charms`, was `./zenar`), and the database file extensions (`.cdocs` for the document log and `.cvec` for the vector index; before, `.zdocs` and `.zvec`). Opening a database renames its `.zdocs` and `.zvec` files to the new names. A collection that has both names is refused, and nothing is renamed, so the file that is not current can be removed by hand. The Rust crates (`charms-core`, `charms-python`). The old names are not kept as aliases. Older entries in this changelog keep the name they were released under.
+- The project is renamed from Zenar to **Charms**. Names that change: the Python package and import (`import charms`), the error class (`CharmsError`), the native module (`charms._charms`), the default database folder (`./charms`, was `./zenar`), and the Rust crates (`charms-core`, `charms-python`). The old names are not kept as aliases. Older entries in this changelog keep the name they were released under.
 
 ### Added
 - `Collection::set_lock_trace` and `take_lock_trace` record every exclusive hold of the collection lock: the operation,
