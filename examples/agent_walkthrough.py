@@ -3,7 +3,7 @@
 # Run: python examples/agent_walkthrough.py
 import json, tempfile
 import jsonschema
-from zenar import VectorDB
+from charms import VectorDB
 
 db = VectorDB(tempfile.mkdtemp())
 c = db.create_collection("products", dimension=8)

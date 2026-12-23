@@ -4,7 +4,7 @@ reopen returns the same documents."""
 
 import threading
 
-import zenar
+import charms
 
 DIM = 4
 
@@ -15,7 +15,7 @@ def vector(i):
 
 def test_concurrent_writers_all_commit_and_survive_reopen(tmp_path):
     path = str(tmp_path / "db")
-    db = zenar.VectorDB(path, durable=True)
+    db = charms.VectorDB(path, durable=True)
     c = db.create_collection("c", dimension=DIM)
     errors = []
 
@@ -49,7 +49,7 @@ def test_concurrent_writers_all_commit_and_survive_reopen(tmp_path):
     assert len({h["id"] for h in hits}) == expected
     db.close()
 
-    db = zenar.VectorDB(path)
+    db = charms.VectorDB(path)
     c = db.get_collection("c")
     assert c.count() == expected
     assert c.get(3 * 10_000 + 14 * 10 + 9) is not None
@@ -57,7 +57,7 @@ def test_concurrent_writers_all_commit_and_survive_reopen(tmp_path):
 
 
 def test_search_during_concurrent_writes_returns_committed_results(tmp_path):
-    db = zenar.VectorDB(str(tmp_path / "db"))
+    db = charms.VectorDB(str(tmp_path / "db"))
     c = db.create_collection("c", dimension=DIM)
     c.add_many([
         {"id": i, "vector": vector(i), "text": "seed", "metadata": {}} for i in range(100)

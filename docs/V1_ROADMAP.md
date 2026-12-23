@@ -1,4 +1,4 @@
-# Zenar V1 roadmap
+# Charms V1 roadmap
 
 Source of truth for what V1 must contain, and what is still open. Status lines are backed by
 [V1_PROGRESS.md](V1_PROGRESS.md) and the release gates in [V1_RELEASE_CHECKLIST.md](V1_RELEASE_CHECKLIST.md).

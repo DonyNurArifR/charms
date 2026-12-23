@@ -1,10 +1,10 @@
-# Zenar
+# Charms
 
-Zenar is an embedded vector database for Python. There is no server to run: you import it, point it at a folder, and search.
+Charms is an embedded vector database for Python. There is no server to run: you import it, point it at a folder, and search.
 
 It pairs a fast vector index ([TurboVec](https://github.com/RyanCodrai/turbovec)) with a document log that holds your metadata. Filters resolve to an exact set of candidate documents before the vector search runs, so a tenant-scoped query cannot return another tenant's documents.
 
-`VectorDB()` with no argument keeps the database in `./zenar`, created if it does not exist. Pass a path to choose the
+`VectorDB()` with no argument keeps the database in `./charms`, created if it does not exist. Pass a path to choose the
 folder yourself.
 
 ## Install
@@ -20,7 +20,7 @@ maturin develop --release
 ## A first search
 
 ```python
-from zenar import VectorDB, field as f
+from charms import VectorDB, field as f
 
 with VectorDB("./my_vectors") as db:
     docs = db.create_collection("documents", dimension=3)

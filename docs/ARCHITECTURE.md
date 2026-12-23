@@ -5,11 +5,11 @@ Measurements are in BENCHMARKS.md; the on-disk layout and durability rules are i
 
 ## Crates and packages
 
-- **zenar-core** (pure Rust, no PyO3): `VectorDB`, `Collection`, the document store, the catalog, the filter AST and
+- **charms-core** (pure Rust, no PyO3): `VectorDB`, `Collection`, the document store, the catalog, the filter AST and
   its validation, names, errors, and the vector-index wrapper (`storage.rs`).
-- **zenar-python** (PyO3, extension `zenar._zenar`): Python classes, exception mapping, GIL release, panic guard.
+- **charms-python** (PyO3, extension `charms._charms`): Python classes, exception mapping, GIL release, panic guard.
   Built by maturin.
-- **python/zenar**: a thin package that re-exports the extension and adds the type stubs.
+- **python/charms**: a thin package that re-exports the extension and adds the type stubs.
 
 ## Components
 
@@ -23,7 +23,7 @@ Measurements are in BENCHMARKS.md; the on-disk layout and durability rules are i
 
 TurboVec is a compressed vector index. Scores are inner products with quantized vectors, so a score is approximate. It
 keeps vectors in fixed-size blocks; removing a vector swaps the last slot into its place, so slot numbers are not stable
-across removals. Zenar never relies on a slot number: it maps ids to slots through TurboVec.
+across removals. Charms never relies on a slot number: it maps ids to slots through TurboVec.
 
 ## Why a document store, not a database
 
@@ -33,7 +33,7 @@ The metadata engine went through three versions:
    scanned the table. Ingest was fast, but `Full` durability cost 600x in ingest speed.
 2. **SQLite (rusqlite).** Reopen behaviour was fine, and durability could be checkpointed for `flush()`. Filtered search
    still read one table row per candidate. Ingest with indexed fields was 0.030 ms/row.
-3. **Zenar document store (current).** The filter evaluates against per-field indexes held in memory. Documents are read
+3. **Charms document store (current).** The filter evaluates against per-field indexes held in memory. Documents are read
    from the log by offset. Ingest is 0.011 ms/row. Selective and broad filters are both faster than on SQLite
    (BENCHMARKS.md).
 
@@ -43,9 +43,9 @@ The costs of the current design are real and are listed under "Tradeoffs" below.
 
 - The indexes are in memory. Open time grows with the number of rows (0.44 s for 1M rows, about 0.3 s of it the log
   replay). Memory grows with the number of distinct metadata values and rows.
-- There is no query language. Only the `Filter` AST is supported, and Zenar's own code evaluates it. That code is
+- There is no query language. Only the `Filter` AST is supported, and Charms's own code evaluates it. That code is
   checked against an independent reference (`indexed_evaluation_matches_reference_three_valued_logic`).
-- Durability and recovery are Zenar's own (STORAGE.md). They are tested with torn tails, orphans, and `kill -9`. They
+- Durability and recovery are Charms's own (STORAGE.md). They are tested with torn tails, orphans, and `kill -9`. They
   have not been checked on real power loss.
 
 ## Storage engine on disk
@@ -210,7 +210,7 @@ The check compares each file with the lengths the catalog recorded as durable:
 - Duplicate ids in the log are refused with `RecoveryError`.
 - `rebuild(name)` refuses any mismatch. It does not repair.
 
-Explicit repair is a separate call (`repair_collection`, in the Rust core and as `zenar.repair_collection` in Python).
+Explicit repair is a separate call (`repair_collection`, in the Rust core and as `charms.repair_collection` in Python).
 Before it removes anything, it writes a quarantine directory: a copy of every document and vector it will remove, with a
 manifest, both synced to disk. A repair that is interrupted can be run again. The second run removes only what is still
 present, and the quarantine keeps every removed item. Open never repairs committed damage on its own.
@@ -223,7 +223,7 @@ Known limits, which are not closed by the current change:
   V1_PROGRESS.md).
 - A crash between a delete's index sync and its tombstone now refuses to open until repair. Before the change it finished
   the delete on reopen.
-- The quarantine keeps the quantized index, not the original floats. Zenar does not store float vectors, so a repaired
+- The quarantine keeps the quantized index, not the original floats. Charms does not store float vectors, so a repaired
   vector can only be restored by adding it again from source data.
 
 The rules for what each crash state leaves behind are in STORAGE.md, "What a failure leaves behind" and "Reconciliation
@@ -235,7 +235,7 @@ on open".
   panic so it cannot cross into Python; the panic becomes `VectorStoreError`.
 - Python objects hold the core handle through an `Arc`. After `VectorDB.close()` its handle is gone, and later calls on it
   raise an error. A closed collection raises `CollectionClosedError`.
-- Errors are a single Rust enum (`ZenarError`). Each variant maps to one Python exception class under `ZenarError`.
+- Errors are a single Rust enum (`CharmsError`). Each variant maps to one Python exception class under `CharmsError`.
 - Vectors may be given as lists, tuples or array-likes such as numpy arrays (spec section 83).
 
 ## Concurrency model
@@ -262,10 +262,10 @@ measurement. They are listed here so they are not rediscovered later.
 | Section 69: dimension must be a multiple of 8 | Any positive dimension whose padded size fits TurboVec, zero-padded internally | The spec's `dimension=3` example must work. Zero padding leaves dot products and norms unchanged. |
 | Section 73: names `[a-zA-Z0-9_-]` | `[a-z0-9_]`, starting with a letter, max 64 | Names become file names. Rejected, not sanitized. |
 | Section 67/86: sync on every write | Sync every 1000 adds, every delete, and on `flush()`. `durable=True` syncs every add. | Per-add sync made ingest quadratic. See STORAGE.md. |
-| Section 74: `rebuild(name)` | Re-runs reconciliation on the collection and rewrites the index file if it changed | A true rebuild needs the source vectors, which Zenar does not keep. |
+| Section 74: `rebuild(name)` | Re-runs reconciliation on the collection and rewrites the index file if it changed | A true rebuild needs the source vectors, which Charms does not keep. |
 | Section 18: `search` results | Same shape, plus `metadata` as a dict | |
-| Section 47/74 error model | Every variant mapped to a Python class under `ZenarError` | |
-| Section 16/72: MSRV 1.89 | MSRV 1.89 for zenar-core | The Python crate is built on stable only. The full build is verified by CI, not on the reference machine. |
+| Section 47/74 error model | Every variant mapped to a Python class under `CharmsError` | |
+| Section 16/72: MSRV 1.89 | MSRV 1.89 for charms-core | The Python crate is built on stable only. The full build is verified by CI, not on the reference machine. |
 
 ## Metadata schema rules
 

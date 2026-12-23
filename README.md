@@ -1,4 +1,4 @@
-# Zenar
+# Charms
 
 Embedded, lightweight, high-performance vector database for Python — a Rust
 core built on [TurboVec](https://github.com/RyanCodrai/turbovec) for vector
@@ -10,7 +10,7 @@ crash recovery are implemented and tested. At 1M rows, filtered search takes
 spec makes the filter path a pass/fail gate but sets no numeric threshold, so
 this is measured, not yet judged. See [Project Status](#project-status).
 
-## Why Zenar
+## Why Charms
 
 - **Embedded, serverless** — no Docker, no external service, just a Python import.
 - **Fast and light** — TurboVec's quantized vector index stores 4 bits per
@@ -31,7 +31,7 @@ this is measured, not yet judged. See [Project Status](#project-status).
 Python
   |
   v
-Zenar (Rust, PyO3)
+Charms (Rust, PyO3)
   |
   +----------------------+
   |                       |
@@ -40,7 +40,7 @@ TurboVec          doc log + indexes
 vectors / ANN          metadata / SQL
 ```
 
-Zenar doesn't reimplement a vector index or a SQL engine — it's a thin
+Charms doesn't reimplement a vector index or a SQL engine — it's a thin
 integration layer over two purpose-built Rust crates, plus the coordination
 logic (ID mapping, consistency, query planning) needed to make them behave
 like one database.
@@ -56,7 +56,7 @@ maturin develop --release
 ```
 
 ```python
-from zenar import VectorDB, field as f
+from charms import VectorDB, field as f
 
 with VectorDB("./my_vectors") as db:
     docs = db.create_collection("documents", dimension=3)
@@ -69,8 +69,8 @@ with VectorDB("./my_vectors") as db:
                 filter=(f.price >= 100) & ((f.category == "faq") | (f.category == "product")))
 ```
 
-- `dimension` is optional. Omit it and Zenar takes it from the first `add()`.
-- Dimensions that are not multiples of 8 are accepted. Zenar pads them internally, and scores are unchanged.
+- `dimension` is optional. Omit it and Charms takes it from the first `add()`.
+- Dimensions that are not multiples of 8 are accepted. Charms pads them internally, and scores are unchanged.
 - Every comparison in a `filter=` expression must be parenthesized when combined with `&`, `|`, `~`.
 
 Full reference: [docs/API.md](docs/API.md). Filter semantics: [docs/FILTERING.md](docs/FILTERING.md).
@@ -85,7 +85,7 @@ or flips every byte of the last log record; Python: 84 tests, including repeated
 
 - Collections, add, add_many (atomic), delete, delete_many (atomic), get, search, with the query planner and stale-ID handling.
 - Typed metadata, the full filter operator set, NULL and type rules, tenant isolation.
-- A Zenar-owned document log with in-memory indexes; torn-tail and corruption handling; reconciliation on open.
+- A Charms-owned document log with in-memory indexes; torn-tail and corruption handling; reconciliation on open.
 - Process locking, `flush()`, `durable=True`, and a poisoning rule for collections that cannot be made consistent.
 - `bit_width` and `calibrate()`.
 - Python bindings with a complete exception hierarchy, GIL release, numpy input, and a panic guard.
@@ -109,10 +109,14 @@ Not done:
 - **Power-loss behavior** is tested at the process level (`kill -9`) and at the byte level (every cut point in a torn
   record). Real power-loss testing on hardware is not done.
 - **Compound filters** cost about 10x an unfiltered search at 1M rows. Most of that is TurboVec's allowlist search, not
-  Zenar's (docs/BENCHMARKS.md).
+  Charms's (docs/BENCHMARKS.md).
 - **Open time** grows with the log: 0.45 s at 1M rows. There is no persisted index yet (docs/BENCHMARKS.md, known gaps).
-- **Agent tools** depend on the model. With local models, filters are sometimes sent as text (Zenar decodes them) or
+- **Agent tools** depend on the model. With local models, filters are sometimes sent as text (Charms decodes them) or
   drop conditions. Accuracy against hosted models is not measured (docs/API.md, Agent tools).
+
+## The spells
+
+Each feature is named after a spell from the books. See [docs/SPELLS.md](docs/SPELLS.md) for the full list.
 
 ## Contributing
 
@@ -120,12 +124,12 @@ See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ## License
 
-Zenar is dual-licensed under the MIT license
+Charms is dual-licensed under the MIT license
 ([LICENSE-MIT](LICENSE-MIT)) and the Apache License, Version 2.0
-([LICENSE-APACHE](LICENSE-APACHE)). Anyone using Zenar may choose to comply
+([LICENSE-APACHE](LICENSE-APACHE)). Anyone using Charms may choose to comply
 with either one.
 
-Zenar's compiled distribution statically links [TurboVec](https://github.com/RyanCodrai/turbovec)
+Charms's compiled distribution statically links [TurboVec](https://github.com/RyanCodrai/turbovec)
 (MIT). Its license text, and the license texts of every other shipped crate, are
-reproduced in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES), as required by their terms. Zenar is not affiliated
+reproduced in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES), as required by their terms. Charms is not affiliated
 with any of these projects.

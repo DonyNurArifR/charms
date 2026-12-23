@@ -6,11 +6,11 @@ import sys
 import textwrap
 import time
 
+import charms
 import numpy as np
 import pytest
-import zenar
-from zenar import VectorDB
-from zenar import field as f
+from charms import VectorDB
+from charms import field as f
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def test_kwargs_are_equality_and_anded(db):
 def test_filter_and_kwargs_together_is_an_error(db):
     c = db.create_collection("both", dimension=8)
     c.add(1, [1.0] * 8, "a", {"tenant": "A"})
-    with pytest.raises(zenar.InvalidFilterError):
+    with pytest.raises(charms.InvalidFilterError):
         c.search([1.0] * 8, top_k=1, filter=f.tenant == "A", category="faq")
 
 
@@ -74,7 +74,7 @@ def test_filter_has_no_truth_value(db):
 def test_unknown_field_is_invalid_filter(db):
     c = db.create_collection("uf", dimension=8)
     c.add(1, [1.0] * 8, "a", {"tenant": "A"})
-    with pytest.raises(zenar.InvalidFilterError):
+    with pytest.raises(charms.InvalidFilterError):
         c.search([1.0] * 8, filter=f.nope == "x")
 
 
@@ -110,7 +110,7 @@ def test_datetime_metadata_roundtrips_as_utc(db):
 
 def test_naive_datetime_rejected(db):
     c = db.create_collection("naive", dimension=8)
-    with pytest.raises(zenar.InvalidMetadataError):
+    with pytest.raises(charms.InvalidMetadataError):
         c.add(1, [1.0] * 8, "x", {"when": dt.datetime(2026, 1, 1)})
 
 
@@ -124,18 +124,18 @@ def test_get_get_many_count_delete(db):
     c.delete(0)
     assert c.get(0) is None
     assert c.count() == 2
-    with pytest.raises(zenar.VectorNotFoundError):
+    with pytest.raises(charms.VectorNotFoundError):
         c.delete(0)
 
 
 def test_duplicate_id_and_bad_vectors(db):
     c = db.create_collection("bad", dimension=8)
     c.add(1, [1.0] * 8, "a")
-    with pytest.raises(zenar.DuplicateIdError):
+    with pytest.raises(charms.DuplicateIdError):
         c.add(1, [1.0] * 8, "b")
-    with pytest.raises(zenar.DimensionMismatchError):
+    with pytest.raises(charms.DimensionMismatchError):
         c.add(2, [1.0] * 7, "c")
-    with pytest.raises(zenar.InvalidVectorError):
+    with pytest.raises(charms.InvalidVectorError):
         c.add(3, [float("nan")] + [1.0] * 7, "d")
 
 
@@ -147,21 +147,21 @@ def test_lazy_dimension_inferred_from_first_add(db):
 
 
 def test_invalid_names_and_config(db):
-    with pytest.raises(zenar.InvalidCollectionNameError):
+    with pytest.raises(charms.InvalidCollectionNameError):
         db.create_collection("../../etc/passwd", dimension=8)
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         db.create_collection("huge", dimension=20000)
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         db.create_collection("bits", dimension=8, bit_width=5)
 
 
 def test_collection_management(db):
     db.create_collection("one", dimension=8)
-    with pytest.raises(zenar.CollectionAlreadyExistsError):
+    with pytest.raises(charms.CollectionAlreadyExistsError):
         db.create_collection("one", dimension=8)
     assert db.list_collections() == ["one"]
     db.drop_collection("one")
-    with pytest.raises(zenar.CollectionNotFoundError):
+    with pytest.raises(charms.CollectionNotFoundError):
         db.get_collection("one")
 
 
@@ -185,10 +185,10 @@ def test_sql_injection_text_is_data(db):
 
 def test_panic_at_boundary_becomes_exception(db):
     # The hook exists only in builds made with the test-hooks feature (see CI).
-    if not hasattr(zenar._zenar, "_panic_for_test"):
+    if not hasattr(charms._charms, "_panic_for_test"):
         pytest.skip("built without the test-hooks feature")
-    with pytest.raises(zenar.VectorStoreError, match="deliberate panic"):
-        zenar._zenar._panic_for_test()
+    with pytest.raises(charms.VectorStoreError, match="deliberate panic"):
+        charms._charms._panic_for_test()
 
 
 def test_persistence_across_handles(tmp_path):
@@ -204,7 +204,7 @@ def test_persistence_across_handles(tmp_path):
 
 def test_second_handle_is_locked(tmp_path):
     path = str(tmp_path / "locked")
-    with VectorDB(path), pytest.raises(zenar.DatabaseLockedError):
+    with VectorDB(path), pytest.raises(charms.DatabaseLockedError):
         VectorDB(path)
 
 
@@ -224,7 +224,7 @@ def _kill_during_writes(path, flush_every):
     writer = textwrap.dedent(
         f"""
         import numpy as np
-        from zenar import VectorDB
+        from charms import VectorDB
         db = VectorDB({path!r})
         c = db.create_collection("crash", dimension=32)
         rng = np.random.default_rng(2)
@@ -306,35 +306,35 @@ def test_flush_then_close_keeps_adds(tmp_path):
 def test_search_validation_errors(db):
     c = db.create_collection("sv", dimension=8)
     c.add(1, [1.0] * 8, "x", {})
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         c.search([1.0] * 8, top_k=0)
-    with pytest.raises(zenar.DimensionMismatchError):
+    with pytest.raises(charms.DimensionMismatchError):
         c.search([1.0] * 4)
-    with pytest.raises(zenar.InvalidVectorError):
+    with pytest.raises(charms.InvalidVectorError):
         c.search([float("inf")] + [1.0] * 7)
 
 
 @pytest.mark.parametrize("bad_id", [-1, 2**64, 2**100, "7", 1.5])
 def test_bad_ids_raise_invalid_argument(db, bad_id):
     c = db.create_collection("ids", dimension=8)
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         c.add(bad_id, [1.0] * 8, "x", {})
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         c.get(bad_id)
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         c.delete(bad_id)
 
 
 def test_bad_top_k_and_dimension_raise_invalid_argument(db):
     c = db.create_collection("tk", dimension=8)
     c.add(1, [1.0] * 8, "x", {})
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         c.search([1.0] * 8, top_k=-3)
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         c.search([1.0] * 8, top_k="ten")
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         db.create_collection("neg", dimension=-8)
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         db.create_collection("bits", dimension=8, bit_width=-4)
 
 
@@ -342,7 +342,7 @@ def test_max_u64_id_is_accepted_and_round_trips(db):
     c = db.create_collection("big", dimension=8)
     c.add(2**63 - 1, [1.0] * 8, "max", {})
     assert c.get(2**63 - 1)["text"] == "max"
-    with pytest.raises(zenar.InvalidArgumentError):
+    with pytest.raises(charms.InvalidArgumentError):
         c.add(2**63, [1.0] * 8, "over", {})
 
 
@@ -351,11 +351,11 @@ def test_add_many_is_atomic(db):
     c.add(1, [1.0] * 8, "existing", {})
     good = [{"id": i, "vector": [float(i + 1)] * 8, "text": f"t{i}", "metadata": {}} for i in range(2, 30)]
     bad = good + [{"id": 40, "vector": [1.0] * 7, "text": "wrong dim", "metadata": {}}]
-    with pytest.raises(zenar.DimensionMismatchError):
+    with pytest.raises(charms.DimensionMismatchError):
         c.add_many(bad)
     assert c.count() == 1
     dup = good + [{"id": 1, "vector": [1.0] * 8, "text": "dup", "metadata": {}}]
-    with pytest.raises(zenar.DuplicateIdError):
+    with pytest.raises(charms.DuplicateIdError):
         c.add_many(dup)
     assert c.count() == 1
 
@@ -378,7 +378,7 @@ def test_add_many_accepts_numpy_vectors(db):
 def test_delete_many_is_atomic(db):
     c = db.create_collection("dm", dimension=8)
     c.add_many([{"id": i, "vector": [float(i + 1)] * 8, "text": f"t{i}"} for i in range(10)])
-    with pytest.raises(zenar.VectorNotFoundError):
+    with pytest.raises(charms.VectorNotFoundError):
         c.delete_many([1, 2, 77])
     assert c.count() == 10
     assert c.delete_many([1, 2, 3]) == 3
@@ -398,7 +398,7 @@ def open_after_crash(path, timeout=20.0):
             if waited > 1.0:
                 print(f"lock cleared after {waited:.2f}s")
             return db
-        except zenar.DatabaseLockedError:
+        except charms.DatabaseLockedError:
             if time.monotonic() > deadline:
                 raise
             time.sleep(0.1)
@@ -413,7 +413,7 @@ def test_repeated_kill_minus_9_cycles_stay_consistent(tmp_path):
         writer = textwrap.dedent(
             f"""
             import numpy as np
-            from zenar import VectorDB
+            from charms import VectorDB
             db = VectorDB({path!r})
             c = db.get_collection("cy") if "cy" in db.list_collections() else db.create_collection("cy", dimension=32)
             rng = np.random.default_rng({cycle})
@@ -488,7 +488,7 @@ def test_retrieve_decodes_a_where_sent_as_a_json_string(db):
     as_string = c.retrieve([1.0] * 8, top_k=10, where='{"tenant": "A", "price": {"gte": 10}}', scope=None)
     assert as_string["hits"] == as_object["hits"]
     assert as_string["matched"] == as_object["matched"]
-    with pytest.raises(zenar.InvalidFilterError):
+    with pytest.raises(charms.InvalidFilterError):
         c.retrieve([1.0] * 8, top_k=10, where='"tenant"', scope=None)
 
 
@@ -502,15 +502,15 @@ def test_retrieve_warns_when_a_value_matches_nothing(db):
 
 def test_retrieve_suggests_the_field_name_for_a_typo(db):
     c = _shop(db)
-    with pytest.raises(zenar.InvalidFilterError, match='did you mean "category"'):
+    with pytest.raises(charms.InvalidFilterError, match='did you mean "category"'):
         c.retrieve([1.0] * 8, where={"catgory": "tools"}, scope=None)
 
 
 def test_retrieve_rejects_wrong_types_with_the_expected_type(db):
     c = _shop(db)
-    with pytest.raises(zenar.InvalidFilterError, match="expected a number"):
+    with pytest.raises(charms.InvalidFilterError, match="expected a number"):
         c.retrieve([1.0] * 8, where={"price": "cheap"}, scope=None)
-    with pytest.raises(zenar.InvalidFilterError, match="JSON-compatible"):
+    with pytest.raises(charms.InvalidFilterError, match="JSON-compatible"):
         c.retrieve([1.0] * 8, where={"tenant": object()}, scope=None)
 
 
@@ -543,7 +543,7 @@ def test_tool_spec_prompt_only_lists_fields_and_values(db):
 
 
 def test_tool_spec_is_a_dict_that_creates_a_prompt(db):
-    from zenar.agent import ToolSpec
+    from charms.agent import ToolSpec
 
     c = _shop(db)
     spec = c.tool_spec("search_shop", scope=None)
@@ -620,7 +620,7 @@ def test_discovery_inside_a_scope_mentions_no_other_tenant(db):
 
 def test_scope_with_an_unknown_field_is_an_error_not_an_empty_scope(db):
     c = _two_tenants(db)
-    with pytest.raises(zenar.InvalidFilterError, match='did you mean "tenant"'):
+    with pytest.raises(charms.InvalidFilterError, match='did you mean "tenant"'):
         c.describe(scope={"tennant": "acme"})
 
 

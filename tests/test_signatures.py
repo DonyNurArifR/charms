@@ -8,19 +8,19 @@ import ast
 import inspect
 import pathlib
 
+import charms
 import pytest
-import zenar
-from zenar import InvalidArgumentError, VectorDB
+from charms import InvalidArgumentError, VectorDB
 
-STUB = pathlib.Path(__file__).resolve().parent.parent / "python" / "zenar" / "_zenar.pyi"
+STUB = pathlib.Path(__file__).resolve().parent.parent / "python" / "charms" / "_charms.pyi"
 
 
 def _search_defaults():
-    return inspect.signature(zenar._zenar.Collection.search).parameters
+    return inspect.signature(charms._charms.Collection.search).parameters
 
 
 def _create_defaults():
-    return inspect.signature(zenar._zenar.VectorDB.create_collection).parameters
+    return inspect.signature(charms._charms.VectorDB.create_collection).parameters
 
 
 def test_search_top_k_default_is_10():

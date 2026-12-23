@@ -25,10 +25,10 @@ jobs:
       - name: Compare pyproject, __init__, both Cargo.toml files and the tag
         run: |
           pkg=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
-          init=$(grep -m1 '^__version__ = ' python/zenar/__init__.py | cut -d'"' -f2)
-          cargo=$(grep -m1 '^version' crates/zenar-python/Cargo.toml | cut -d'"' -f2)
-          core=$(grep -m1 '^version' crates/zenar-core/Cargo.toml | cut -d'"' -f2)
-          echo "pyproject=$pkg __init__=$init zenar-python=$cargo zenar-core=$core"
+          init=$(grep -m1 '^__version__ = ' python/charms/__init__.py | cut -d'"' -f2)
+          cargo=$(grep -m1 '^version' crates/charms-python/Cargo.toml | cut -d'"' -f2)
+          core=$(grep -m1 '^version' crates/charms-core/Cargo.toml | cut -d'"' -f2)
+          echo "pyproject=$pkg __init__=$init charms-python=$cargo charms-core=$core"
           test "$pkg" = "$init"
           test "$pkg" = "$cargo"
           test "$pkg" = "$core"
@@ -111,7 +111,7 @@ jobs:
           pattern: ${{ matrix.pattern }}
           merge-multiple: true
           path: dist
-      - run: pip install --find-links dist zenar pytest numpy jsonschema
+      - run: pip install --find-links dist charms pytest numpy jsonschema
       - run: pytest -q tests
 
   publish:

@@ -1,11 +1,11 @@
-# Zenar V1 release checklist
+# Charms V1 release checklist
 
 Each gate is checked only with recorded evidence in [V1_PROGRESS.md](V1_PROGRESS.md). "Not run" is not "passed".
 
 ## Build and quality
 - [ ] `cargo fmt --all -- --check`
 - [ ] `cargo clippy --locked --workspace --all-targets -- -D warnings`
-- [ ] `cargo test --locked -p zenar-core` (unit and integration)
+- [ ] `cargo test --locked -p charms-core` (unit and integration)
 - [ ] Python tests `pytest -q tests` on a fresh venv with a freshly built extension
 - [ ] ruff and mypy configured and passing (config status: to be recorded)
 - [ ] `maturin build --release --locked` for each supported platform

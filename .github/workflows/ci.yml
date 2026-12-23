@@ -24,7 +24,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: ${{ matrix.toolchain }}
-      - run: cargo test --locked -p zenar-core
+      - run: cargo test --locked -p charms-core
       - name: Format and lint (warnings are errors)
         if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
         run: |
@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: |
           .venv-test/bin/python -m pip install --quiet mypy
-          .venv-test/bin/python -m mypy.stubtest zenar._zenar --allowlist tests/stubtest_allowlist.txt
+          .venv-test/bin/python -m mypy.stubtest charms._charms --allowlist tests/stubtest_allowlist.txt
 
   panic-guard:
     # The panic hook exists only in builds with test-hooks, so this job builds one and runs its test.

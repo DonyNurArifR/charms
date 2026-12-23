@@ -37,6 +37,6 @@ jobs:
           maturin build --release --locked --out dist
       - name: Install the wheel and test it
         run: |
-          python -m pip install --find-links dist zenar pytest numpy jsonschema
-          python -c "import zenar, platform; print(zenar.__file__, platform.machine())"
+          python -m pip install --find-links dist charms pytest numpy jsonschema
+          python -c "import charms, platform; print(charms.__file__, platform.machine())"
           python -m pytest -q tests

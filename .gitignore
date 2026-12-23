@@ -17,7 +17,7 @@ venv/
 .mypy_cache/
 .ruff_cache/
 
-# Zenar runtime data (created by running examples/tests locally, not source)
+# Charms runtime data (created by running examples/tests locally, not source)
 *.tv
 *.zvec
 *.zdocs

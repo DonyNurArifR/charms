@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 import pytest
-from zenar import DatabaseLockedError, VectorDB
+from charms import DatabaseLockedError, VectorDB
 
 DIM = 16
 DELETED = 6000
@@ -22,7 +22,7 @@ SEED_ROWS = 12000
 WRITER = textwrap.dedent(
     f"""
     import numpy as np
-    from zenar import VectorDB
+    from charms import VectorDB
     db = VectorDB({{path!r}})
     c = db.create_collection("cp", dimension={DIM})
     rng = np.random.default_rng(7)
