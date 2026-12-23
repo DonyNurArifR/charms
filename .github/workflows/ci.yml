@@ -1,6 +1,7 @@
 name: CI
 
-# Three jobs: Linux runs every check, macOS and Windows run the tests and build the wheel.
+# Two jobs: Linux runs every check, Windows runs the tests and builds the wheel. macOS is not in CI: GitHub
+# macOS runners often never start, so it is tested by the release build instead.
 # CI runs when a change lands on main (a merge) and when a release is tagged. Pushes to a branch do not run it,
 # to save free-plan minutes. Documentation-only changes do not run it either.
 on:
@@ -65,25 +66,6 @@ jobs:
           tool: cargo-audit,cargo-deny
       - run: cargo audit
       - run: cargo deny check licenses advisories bans
-
-  macos:
-    name: macOS (tests and wheel)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-      - run: cargo test --locked --workspace
-      - run: |
-          pip install maturin
-          maturin build --release --locked --out dist
-          python -m venv .venv-test
-          .venv-test/bin/python -m pip install --quiet dist/*.whl pytest numpy jsonschema
-          .venv-test/bin/python -m pytest -q
 
   windows:
     name: Windows (tests and wheel)
