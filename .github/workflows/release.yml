@@ -70,7 +70,9 @@ jobs:
           # (2014 image, GCC 4.8.5) fails to link the aarch64 wheel.
           manylinux: 2_28
       # Install the built wheel in a fresh venv and run one real round trip, the way a user would.
+      # The aarch64 wheel is cross-built on an x86 runner, which cannot install it. It is built and uploaded only.
       - name: Install the wheel and check it
+        if: matrix.target != 'aarch64'
         shell: bash
         run: |
           python -m venv .venv-smoke
