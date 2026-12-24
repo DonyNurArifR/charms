@@ -1,17 +1,18 @@
-# Charms on iOS
+# Charms on iOS, iPadOS and macOS
 
-Charms runs on an iPhone or iPad. The Rust core is compiled into a static library, packaged as
+Charms runs on an iPhone, an iPad, or a Mac. The Rust core is compiled into a static library, packaged as
 `Charms.xcframework`, and a Swift API is generated on top of it. Everything runs on the device: no server, and no
 network access is needed.
 
 ## Supported versions
 
-| | iOS | Notes |
+| | Version | Notes |
 |---|---|---|
-| Minimum | 17.0 | `platforms: [.iOS(.v17)]` |
-| Tested | 18.5 and 26.3 | iOS 26 is the most used version on iPhones. Tests run on simulators. |
+| iOS minimum | 17.0 | `platforms: [.iOS(.v17), .macOS(.v14)]` |
+| macOS minimum | 14.0 | Native build, runs on Apple Silicon and Intel |
+| Tested | iOS 18.5, iOS 26.3, iPadOS 27.3 (iPad simulator), macOS (this Mac) | iOS 26 is the most used version on iPhones. |
 
-Devices run arm64 (all current iPhones and iPads). The simulator slice runs on Apple Silicon and Intel Macs.
+iPhones and iPads run arm64. The package ships a native macOS library for Apple Silicon and Intel. iPadOS uses the iOS library.
 
 ## Install
 
@@ -56,13 +57,13 @@ The same API as Android (see `docs/ANDROID.md`): `openDatabase`, `repairCollecti
 
 ## Build from source
 
-Needs Xcode and the Rust iOS targets.
+Needs Xcode and the Rust Apple targets.
 
 ```sh
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
 bash ios/build-rust.sh     # builds the libraries, generates the Swift bindings, writes ios/Charms.xcframework
 cd ios
 xcodebuild -scheme Charms -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
 
-`build-rust.sh` builds for `MIN_IOS` (default 17.0).
+`build-rust.sh` builds for `MIN_IOS` (default 17.0) and `MIN_MACOS` (default 14.0).
