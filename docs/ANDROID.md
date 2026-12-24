@@ -19,7 +19,7 @@ then add it and its one dependency to `app/build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation(files("libs/charms-android-1.3.1.aar"))
+    implementation(files("libs/charms-android-1.4.0.aar"))
     // Charms calls its native library through JNA. A .aar does not bring its dependencies,
     // so add JNA yourself, as an .aar:
     implementation("net.java.dev.jna:jna:5.16.0@aar")
