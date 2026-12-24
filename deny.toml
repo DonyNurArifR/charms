@@ -10,6 +10,10 @@ ignore = [
     # `chrono` is unmaintained, not vulnerable, and has no patched release. Charms uses it for timestamp metadata
     # (MetaValue::Timestamp). Replacing it is a separate change; revisit when a maintained replacement is adopted.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; no safe upgrade; used for timestamp metadata" },
+    # `basic-toml` is unmaintained. It reaches the workspace only through uniffi's `cli` feature (uniffi_bindgen -> askama
+    # -> askama_derive), which builds the binding generator. The Android library does not contain it. Revisit when
+    # uniffi moves off it or the generator is split into its own non-workspace crate.
+    { id = "RUSTSEC-2026-0374", reason = "build-time only, via uniffi_bindgen (askama); not in the shipped Android library" },
 ]
 
 [licenses]
@@ -24,6 +28,8 @@ allow = [
     "Unicode-DFS-2016",
     "Zlib",
     "CC0-1.0",
+    # MPL-2.0 is file-level copyleft. UniFFI (the Android/iOS binding generator, used by crates/charms-mobile) is MPL-2.0.
+    "MPL-2.0",
 ]
 confidence-threshold = 0.9
 
