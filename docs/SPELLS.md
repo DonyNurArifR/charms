@@ -10,7 +10,6 @@ Each charm is also a function in `charms.spells`, a thin wrapper that does the s
 | Delete | **Obliviate** | `obliviate(collection, id)` | Makes a record forgotten |
 | Durable mode | **Protego** | `protego(path)` (opens with `durable=True`) | Shields each write from loss |
 | Flush | **Aguamenti** | `aguamenti(db)` | Washes the pending writes down to disk |
-| Compaction | **Reducio** | none yet (compaction runs on its own) | Shrinks the files back down |
 | Repair | **Reparo** | `reparo(path, name)` | Mends what is broken, and keeps a quarantine copy first |
 | Crash recovery on open | **Episkey** | `episkey(path)` (returns the recovery report) | Heals the database after an interruption |
 

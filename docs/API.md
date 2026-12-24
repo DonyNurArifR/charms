@@ -95,8 +95,6 @@ calls they name and raise the same errors. [SPELLS.md](SPELLS.md) explains each 
 | `spells.reparo(path, name)` | `repair_collection(path, name)` |
 | `spells.episkey(path=None)` | opens, returns `recovery_report()`, closes |
 
-Compaction (Reducio) has no function. It runs on its own.
-
 ## Errors
 
 Every error inherits from `charms.CharmsError`:

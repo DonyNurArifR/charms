@@ -51,7 +51,6 @@ Each feature is named after a charm from the books, and each charm is a function
 | Delete | **Obliviate** | `spells.obliviate` |
 | Durable mode | **Protego** | `spells.protego` |
 | Flush | **Aguamenti** | `spells.aguamenti` |
-| Compaction | **Reducio** | none yet |
 | Repair | **Reparo** | `spells.reparo` |
 | Crash recovery on open | **Episkey** | `spells.episkey` |
 

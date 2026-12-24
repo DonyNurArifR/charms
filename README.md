@@ -128,7 +128,7 @@ Each feature is named after a spell from the books, and each spell is also a fun
 | Reparo | `spells.reparo(path, name)` | repair a collection, with a quarantine copy |
 | Episkey | `spells.episkey(path)` | open, return the recovery report, close |
 
-Reducio (compaction) runs on its own and has no function yet. The full guide is in [docs/SPELLS.md](docs/SPELLS.md).
+The full guide is in [docs/SPELLS.md](docs/SPELLS.md).
 
 ```python
 import tempfile
