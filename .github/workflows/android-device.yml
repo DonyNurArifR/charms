@@ -1,0 +1,58 @@
+name: Android device tests
+
+# Runs the instrumented tests on an emulator. Run it by hand from the Actions tab, for a branch you choose.
+# It is not part of CI: an emulator run is slow, and it would use the free Actions minutes on every merge.
+# It tests the minimum API (33) and the most used version (36).
+on:
+  workflow_dispatch:
+    inputs:
+      api-level:
+        description: "Android API level to test on (33 = minimum, 36 = most used)"
+        required: true
+        default: "36"
+        type: choice
+        options: ["33", "36"]
+
+permissions:
+  contents: read
+
+jobs:
+  device:
+    name: Instrumented tests on API ${{ inputs.api-level }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install the Android NDK, platform and emulator image
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" "platforms;android-${{ inputs.api-level }}" "system-images;android-${{ inputs.api-level }};google_apis;x86_64"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Build the native libraries and Kotlin bindings
+        run: bash android/build-rust.sh
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the tests on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api-level }}
+          arch: x86_64
+          target: google_apis
+          script: cd android && ./gradlew :charms:connectedDebugAndroidTest --no-daemon
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-device-tests-${{ inputs.api-level }}
+          path: android/charms/build/outputs/androidTest-results/

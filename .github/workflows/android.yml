@@ -1,0 +1,51 @@
+name: Android
+
+# Builds the Android library (.aar) and uploads it as the artifact android-aar. Called by ci.yml and release.yml.
+# The .aar holds the native library for arm64-v8a and x86_64, the generated Kotlin bindings, and no dependencies:
+# consumers add JNA themselves (see docs/ANDROID.md). The device tests are in android-device.yml and run by hand.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  aar:
+    name: Build the .aar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install the Android NDK and platform
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" "platforms;android-36"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Build the native libraries and Kotlin bindings
+        run: bash android/build-rust.sh
+      - name: Build the .aar
+        working-directory: android
+        run: ./gradlew :charms:assembleRelease --no-daemon
+      - name: Check the .aar holds both ABIs and the bindings
+        run: |
+          aar=android/charms/build/outputs/aar/charms-release.aar
+          unzip -l "$aar" | tee aar-contents.txt
+          grep -q 'jni/arm64-v8a/libcharms_mobile.so' aar-contents.txt
+          grep -q 'jni/x86_64/libcharms_mobile.so' aar-contents.txt
+          grep -q 'classes.jar' aar-contents.txt
+      - name: Copy the .aar to a stable name
+        run: |
+          mkdir -p dist
+          version="${GITHUB_REF_NAME#v}"
+          cp android/charms/build/outputs/aar/charms-release.aar "dist/charms-android-${version:-dev}.aar"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-aar
+          path: dist/*.aar

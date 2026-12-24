@@ -2,5 +2,6 @@
 members = [
     "crates/charms-core",
     "crates/charms-python",
+    "crates/charms-mobile",
 ]
 resolver = "2"
