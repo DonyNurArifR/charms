@@ -3,6 +3,11 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
+## 1.5.1
+
+### Fixed
+- The iOS release workflow installs the macOS Rust targets. The 1.5.0 release shipped without the iOS zip from CI; it was attached from a local build of the same source.
+
 ## 1.5.0
 
 ### Added
