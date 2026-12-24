@@ -3,6 +3,13 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
+## Unreleased
+
+### Added
+- Android library: `crates/charms-mobile` exposes the core through UniFFI, and `android/` builds it into an `.aar` for
+  arm64-v8a and x86_64 with Kotlin bindings. Minimum Android 13 (API 33); tested on Android 16 (API 36). The `.aar` is
+  attached to the GitHub release. It is not on Maven or PyPI. See `docs/ANDROID.md`.
+
 ## 1.2.0
 
 ### Added

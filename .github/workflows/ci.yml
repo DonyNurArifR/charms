@@ -1,6 +1,7 @@
 name: CI
 
-# Two jobs: Linux runs every check, Windows runs the tests and builds the wheel. macOS is not in CI: GitHub
+# Three jobs: Linux runs every check, Windows runs the tests and builds the wheel, and android builds the .aar
+# (android.yml). The Android device tests are not here: they are manual, in android-device.yml. macOS is not in CI: GitHub
 # macOS runners often never start, so it is tested by the release build instead.
 # CI runs when a change lands on main (a merge) and when a release is tagged. Pushes to a branch do not run it,
 # to save free-plan minutes. Documentation-only changes do not run it either.
@@ -15,6 +16,10 @@ permissions:
   contents: read
 
 jobs:
+  android:
+    name: Android library (.aar)
+    uses: ./.github/workflows/android.yml
+
   linux:
     name: Linux (all checks)
     runs-on: ubuntu-latest

@@ -31,6 +31,8 @@ build_target() {
     cargo build --locked -p charms-mobile --release --target "$triple"
   mkdir -p "$JNI/$abi"
   cp "$ROOT/target/$triple/release/libcharms_mobile.so" "$JNI/$abi/"
+  # Drop the symbol table. The exported UniFFI symbols stay, so the JNI bridge still links.
+  "$BIN/llvm-strip" --strip-unneeded "$JNI/$abi/libcharms_mobile.so"
 }
 
 cd "$ROOT"

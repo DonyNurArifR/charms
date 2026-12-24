@@ -2,7 +2,7 @@ name: Release
 
 # A release is a tag like v1.0.0. The tag must match the version in every place the package states it.
 # Gates, in order: the CI workflow (ci.yml, reused below) must pass on the tagged commit; the tag's commit must be
-# reachable from main; each Linux and Windows wheel must build and import. macOS is not built: GitHub macOS
+# reachable from main; each Linux and Windows wheel must build and import; the Android .aar must build (android.yml, run by ci.yml). macOS is not built: GitHub macOS
 # runners often never start, and macOS is Unix, so the Linux build covers it. Only then can the publish and GitHub release
 # jobs run.
 # Manual runs (workflow_dispatch) build and test the wheels but never publish or create a release.
@@ -139,6 +139,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: sdist
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-aar
           path: dist
       - name: Checksums and GitHub release
         env:
