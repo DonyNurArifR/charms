@@ -4,7 +4,7 @@
 #   ios/build-rust.sh
 #
 # Output:
-#   ios/Charms.xcframework                       device (arm64) and simulator (arm64 + x86_64) libraries
+#   ios/Charms.xcframework                       iOS device (arm64), iOS simulator (arm64 + x86_64), and macOS (arm64 + x86_64) libraries
 #   ios/Sources/Charms/charms_mobile.swift       the generated Swift bindings (not committed)
 #
 # Needs Xcode (xcodebuild, lipo) and the Rust targets: aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios.
@@ -14,12 +14,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IOS="$ROOT/ios"
 MIN_IOS="${MIN_IOS:-17.0}"
+MIN_MACOS="${MIN_MACOS:-14.0}"
 export IPHONEOS_DEPLOYMENT_TARGET="$MIN_IOS"
+export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
 OUT="$ROOT/target/ios-xcframework"
 
 cd "$ROOT"
-for t in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
-  echo "== $t (iOS $MIN_IOS)"
+for t in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin; do
+  echo "== $t"
   cargo build --locked -p charms-mobile --release --target "$t"
 done
 
@@ -30,12 +32,20 @@ lipo -create \
   "$ROOT/target/x86_64-apple-ios/release/libcharms_mobile.a" \
   -output "$OUT/sim/libcharms_mobile.a"
 
+echo "== macOS library (arm64 + x86_64)"
+mkdir -p "$OUT/macos"
+lipo -create \
+  "$ROOT/target/aarch64-apple-darwin/release/libcharms_mobile.a" \
+  "$ROOT/target/x86_64-apple-darwin/release/libcharms_mobile.a" \
+  -output "$OUT/macos/libcharms_mobile.a"
+
 echo "== strip debug information"
 # -S removes debug symbols only. The exported UniFFI symbols stay, so the library still links.
 mkdir -p "$OUT/device"
 cp "$ROOT/target/aarch64-apple-ios/release/libcharms_mobile.a" "$OUT/device/libcharms_mobile.a"
 xcrun strip -S "$OUT/device/libcharms_mobile.a"
 xcrun strip -S "$OUT/sim/libcharms_mobile.a"
+xcrun strip -S "$OUT/macos/libcharms_mobile.a"
 
 echo "== Swift bindings"
 rm -rf "$OUT/bindgen" "$IOS/Sources/Charms/charms_mobile.swift"
@@ -58,5 +68,6 @@ rm -rf "$IOS/Charms.xcframework"
 xcodebuild -create-xcframework \
   -library "$OUT/device/libcharms_mobile.a" -headers "$OUT/headers" \
   -library "$OUT/sim/libcharms_mobile.a" -headers "$OUT/headers" \
+  -library "$OUT/macos/libcharms_mobile.a" -headers "$OUT/headers" \
   -output "$IOS/Charms.xcframework"
 echo "done"

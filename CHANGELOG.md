@@ -3,6 +3,11 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
+## Unreleased
+
+### Added
+- macOS library: `ios/Charms.xcframework` also has a native macOS slice (Apple Silicon and Intel, macOS 14 minimum). The Swift package supports macOS and iPadOS. The tests pass natively on macOS and on an iPad simulator. See `docs/IOS.md`.
+
 ## 1.4.0
 
 ### Added

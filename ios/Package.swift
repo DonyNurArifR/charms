@@ -5,7 +5,7 @@ import PackageDescription
 // from it by UniFFI into Sources/Charms.
 let package = Package(
     name: "Charms",
-    platforms: [.iOS(.v17)],
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "Charms", targets: ["Charms"]),
     ],
