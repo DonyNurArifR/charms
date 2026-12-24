@@ -3,6 +3,11 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
+## 1.3.1
+
+### Changed
+- The Android workflows use `actions/setup-java@v5`, which runs on Node 24. No change to the library.
+
 ## 1.3.0
 
 ### Added
