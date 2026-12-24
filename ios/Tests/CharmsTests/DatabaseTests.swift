@@ -108,4 +108,73 @@ final class DatabaseTests: XCTestCase {
         try db.flush()
         try db.closeDatabase()
     }
+
+    // Coverage for functions the device suite does not reach yet.
+
+    func testGetManyStatsAndDelete() throws {
+        let db = try openDatabase(path: dir.path, durable: false)
+        let c = try db.createCollection(name: "docs", dimension: 3, bitWidth: 2)
+        try c.add(id: 1, vector: v, text: "a", metadata: [])
+        try c.add(id: 2, vector: [0, 1, 0], text: "b", metadata: [])
+        XCTAssertEqual(try c.getMany(ids: [1, 2, 99]).map(\.id).sorted(), [1, 2])
+        try c.delete(id: 1)
+        let s = try c.stats()
+        XCTAssertEqual(s.count, 1)
+        XCTAssertEqual(s.dimension, 3)
+        XCTAssertEqual(s.bitWidth, 2)
+        try db.closeDatabase()
+    }
+
+    func testCalibrateBeforeFirstAddStillSearches() throws {
+        let db = try openDatabase(path: dir.path, durable: false)
+        let c = try db.createCollection(name: "docs", dimension: 3, bitWidth: 4)
+        try c.calibrate(sample: [1, 0, 0, 0, 1, 0, 0, 0, 1])
+        try c.add(id: 1, vector: v, text: "x", metadata: [])
+        try c.add(id: 2, vector: [0, 1, 0], text: "y", metadata: [])
+        XCTAssertEqual(try c.search(vector: v, topK: 1, filter: nil).first?.id, 1)
+        try db.closeDatabase()
+    }
+
+    func testAgentToolsFindValuesAndToolSpec() throws {
+        let db = try openDatabase(path: dir.path, durable: false)
+        let c = try db.createCollection(name: "products", dimension: 3, bitWidth: 4)
+        try c.add(id: 1, vector: v, text: "phone", metadata: [text("category", "electronics")])
+        try c.add(id: 2, vector: [0, 1, 0], text: "shirt", metadata: [text("category", "clothing")])
+        let values = try c.findValues(field: "category", text: "elec", limit: 10, scopeJson: nil)
+        XCTAssertTrue(values.contains("electronics"))
+        XCTAssertTrue(try c.toolSpec(toolName: "search_products", scopeJson: nil).contains("search_products"))
+        XCTAssertTrue(try c.fieldsPrompt(scopeJson: nil).contains("category"))
+        try db.closeDatabase()
+    }
+
+    func testCollectionManagementAndPath() throws {
+        let db = try openDatabase(path: dir.path, durable: false)
+        XCTAssertFalse(try db.path().isEmpty)
+        _ = try db.createCollection(name: "a", dimension: 3, bitWidth: 4)
+        _ = try db.createCollection(name: "b", dimension: 3, bitWidth: 4)
+        XCTAssertEqual(try db.listCollections().sorted(), ["a", "b"])
+        XCTAssertEqual(try db.getCollection(name: "a").name(), "a")
+        XCTAssertThrowsError(try db.getCollection(name: "missing"))
+        try db.dropCollection(name: "a")
+        XCTAssertEqual(try db.listCollections(), ["b"])
+        try db.flush()
+        try db.closeDatabase()
+    }
+
+    func testRebuildAndRepairOnHealthyCollection() throws {
+        let db = try openDatabase(path: dir.path, durable: false)
+        let c = try db.createCollection(name: "docs", dimension: 3, bitWidth: 4)
+        try c.add(id: 1, vector: v, text: "a", metadata: [])
+        let report = try db.rebuild(name: "docs")
+        XCTAssertEqual(report.orphanedRowsRemoved, 0)
+        XCTAssertEqual(try c.count(), 1)
+        try db.closeDatabase()
+        let repaired = try repairCollection(path: dir.path, name: "docs")
+        XCTAssertTrue(repaired.documentsRemoved.isEmpty)
+        XCTAssertTrue(repaired.vectorsRemoved.isEmpty)
+    }
+
+    func testReadQuarantineOfMissingFolderThrows() {
+        XCTAssertThrowsError(try readQuarantine(dir: dir.path))
+    }
 }

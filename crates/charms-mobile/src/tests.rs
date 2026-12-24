@@ -331,3 +331,153 @@ fn durable_open_and_recovery_report_are_available() {
     db.close_database().unwrap();
     std::fs::remove_dir_all(path).ok();
 }
+
+// ---- coverage for functions the device suites do not reach yet ----
+
+#[test]
+fn get_many_returns_only_the_documents_that_exist() {
+    let path = temp("getmany");
+    let db = open_database(path.clone(), false).unwrap();
+    let c = db.create_collection("docs".into(), Some(3), 4).unwrap();
+    c.add(1, V.to_vec(), "a".into(), vec![]).unwrap();
+    c.add(2, V.to_vec(), "b".into(), vec![]).unwrap();
+    let mut ids: Vec<u64> = c
+        .get_many(vec![1, 2, 99])
+        .unwrap()
+        .iter()
+        .map(|d| d.id)
+        .collect();
+    ids.sort();
+    assert_eq!(ids, vec![1, 2]);
+    db.close_database().unwrap();
+    std::fs::remove_dir_all(path).ok();
+}
+
+#[test]
+fn stats_track_deletes_and_the_collection_accessors() {
+    let path = temp("stats-delete");
+    let db = open_database(path.clone(), false).unwrap();
+    let c = db.create_collection("docs".into(), Some(3), 2).unwrap();
+    c.add(1, V.to_vec(), "a".into(), vec![]).unwrap();
+    c.add(2, V.to_vec(), "b".into(), vec![]).unwrap();
+    c.delete(1).unwrap();
+    let s = c.stats().unwrap();
+    assert_eq!((s.count, s.dimension, s.bit_width), (1, Some(3), 2));
+    assert_eq!(
+        (c.name().as_str(), c.dimension(), c.bit_width()),
+        ("docs", Some(3), 2)
+    );
+    db.close_database().unwrap();
+    std::fs::remove_dir_all(path).ok();
+}
+
+#[test]
+fn calibrate_before_the_first_add_still_searches_correctly() {
+    let path = temp("calibrate");
+    let db = open_database(path.clone(), false).unwrap();
+    let c = db.create_collection("docs".into(), Some(3), 4).unwrap();
+    c.calibrate(vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0])
+        .unwrap();
+    c.add(1, V.to_vec(), "x".into(), vec![]).unwrap();
+    c.add(2, vec![0.0, 1.0, 0.0], "y".into(), vec![]).unwrap();
+    let hits = c.search(V.to_vec(), 1, None).unwrap();
+    assert_eq!(hits[0].id, 1);
+    db.close_database().unwrap();
+    std::fs::remove_dir_all(path).ok();
+}
+
+#[test]
+fn find_values_and_tool_spec_and_fields_prompt() {
+    let path = temp("agent2");
+    let db = open_database(path.clone(), false).unwrap();
+    let c = db.create_collection("products".into(), Some(3), 4).unwrap();
+    c.add(
+        1,
+        V.to_vec(),
+        "phone".into(),
+        vec![text("category", "electronics")],
+    )
+    .unwrap();
+    c.add(
+        2,
+        vec![0.0, 1.0, 0.0],
+        "shirt".into(),
+        vec![text("category", "clothing")],
+    )
+    .unwrap();
+
+    let values: serde_json::Value = serde_json::from_str(
+        &c.find_values("category".into(), "elec".into(), 10, None)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(values[0]["value"], "electronics");
+
+    let spec: serde_json::Value =
+        serde_json::from_str(&c.tool_spec("search_products".into(), None).unwrap()).unwrap();
+    assert_eq!(spec["name"], "search_products");
+
+    assert!(c.fields_prompt(None).unwrap().contains("category"));
+    db.close_database().unwrap();
+    std::fs::remove_dir_all(path).ok();
+}
+
+#[test]
+fn database_collection_management_and_path() {
+    let path = temp("manage");
+    let db = open_database(path.clone(), false).unwrap();
+    assert!(db.path().unwrap().contains("charms-mobile-manage"));
+    db.create_collection("a".into(), Some(3), 4).unwrap();
+    db.create_collection("b".into(), Some(3), 4).unwrap();
+    let mut names = db.list_collections().unwrap();
+    names.sort();
+    assert_eq!(names, vec!["a".to_string(), "b".to_string()]);
+    assert_eq!(db.get_collection("a".into()).unwrap().name(), "a");
+    assert!(db.get_collection("missing".into()).is_err());
+    db.drop_collection("a".into()).unwrap();
+    assert_eq!(db.list_collections().unwrap(), vec!["b".to_string()]);
+    db.flush().unwrap();
+    db.close_database().unwrap();
+    std::fs::remove_dir_all(path).ok();
+}
+
+#[test]
+fn rebuild_on_a_healthy_collection_removes_nothing() {
+    let path = temp("rebuild");
+    let db = open_database(path.clone(), false).unwrap();
+    let c = db.create_collection("docs".into(), Some(3), 4).unwrap();
+    c.add(1, V.to_vec(), "a".into(), vec![]).unwrap();
+    let report = db.rebuild("docs".into()).unwrap();
+    assert_eq!(
+        (
+            report.orphaned_rows_removed,
+            report.orphaned_vectors_removed
+        ),
+        (0, 0)
+    );
+    assert_eq!(c.count().unwrap(), 1);
+    db.close_database().unwrap();
+    std::fs::remove_dir_all(path).ok();
+}
+
+#[test]
+fn repair_on_a_healthy_collection_removes_nothing_and_reads_no_quarantine() {
+    let path = temp("repair");
+    let db = open_database(path.clone(), false).unwrap();
+    db.create_collection("docs".into(), Some(3), 4)
+        .unwrap()
+        .add(1, V.to_vec(), "a".into(), vec![])
+        .unwrap();
+    db.close_database().unwrap();
+    let report = repair_collection(path.clone(), "docs".into()).unwrap();
+    assert_eq!(report.collection, "docs");
+    assert!(report.documents_removed.is_empty());
+    assert!(report.vectors_removed.is_empty());
+    std::fs::remove_dir_all(path).ok();
+}
+
+#[test]
+fn read_quarantine_of_a_missing_folder_is_an_error() {
+    let missing = temp("no-quarantine");
+    assert!(read_quarantine(missing).is_err());
+}
