@@ -80,6 +80,23 @@ your vectors, at least 256 of them (`n * dimension` floats).
 | `bool` | boolean | Ordering comparisons are rejected. |
 | `datetime` | timestamp (UTC) | Must be timezone-aware. Naive datetimes raise `InvalidMetadataError`. Returned as aware UTC. |
 
+## Spells
+
+Each feature has a charm, and each charm is a function in `charms.spells`. The functions do the same thing as the
+calls they name and raise the same errors. [SPELLS.md](SPELLS.md) explains each name.
+
+| Function | Same as |
+|---|---|
+| `spells.accio(collection, vector, top_k=10, filter=None, **equality)` | `Collection.search` |
+| `spells.legilimens` | `field`, the filter builder |
+| `spells.obliviate(collection, id)` | `Collection.delete` |
+| `spells.protego(path=None)` | `VectorDB(path, durable=True)` |
+| `spells.aguamenti(db)` | `VectorDB.flush` |
+| `spells.reparo(path, name)` | `repair_collection(path, name)` |
+| `spells.episkey(path=None)` | opens, returns `recovery_report()`, closes |
+
+Compaction (Reducio) has no function. It runs on its own.
+
 ## Errors
 
 Every error inherits from `charms.CharmsError`:
