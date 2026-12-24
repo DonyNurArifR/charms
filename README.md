@@ -116,7 +116,37 @@ Not done:
 
 ## The spells
 
-Each feature is named after a spell from the books. See [docs/SPELLS.md](docs/SPELLS.md) for the full list.
+Each feature is named after a spell from the books, and each spell is also a function in `charms.spells`. Each one is a thin wrapper over the call it names.
+
+| Spell | Function | Does |
+|---|---|---|
+| Accio | `spells.accio(collection, vector, ...)` | vector search |
+| Legilimens | `spells.legilimens` | the metadata filter builder (same as `field`) |
+| Obliviate | `spells.obliviate(collection, id)` | delete one record |
+| Protego | `spells.protego(path)` | open in durable mode |
+| Aguamenti | `spells.aguamenti(db)` | flush pending writes |
+| Reparo | `spells.reparo(path, name)` | repair a collection, with a quarantine copy |
+| Episkey | `spells.episkey(path)` | open, return the recovery report, close |
+
+Reducio (compaction) runs on its own and has no function yet. The full guide is in [docs/SPELLS.md](docs/SPELLS.md).
+
+```python
+import tempfile
+from charms import spells
+
+path = tempfile.mkdtemp()
+db = spells.protego(path)                       # durable mode
+docs = db.create_collection("docs", dimension=3)
+docs.add(1, [1.0, 0.0, 0.0], "hello", {"tenant": "A"})
+docs.add(2, [0.0, 1.0, 0.0], "bye", {"tenant": "B"})
+hits = spells.accio(docs, [1.0, 0.0, 0.0], top_k=1, filter=spells.legilimens.tenant == "A")
+print([h["id"] for h in hits])                  # [1]
+spells.obliviate(docs, 1)                       # delete
+spells.aguamenti(db)                            # flush
+db.close()
+print(spells.episkey(path))                     # recovery report; closes the database
+print(spells.reparo(path, "docs")["quarantine"])  # nothing to repair: None
+```
 
 ## Contributing
 
