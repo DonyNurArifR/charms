@@ -3,6 +3,11 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
+## Unreleased
+
+### Changed
+- The iOS and macOS builds are no longer run by GitHub Actions. Apple-platform builds fail on GitHub macOS runners, so the Swift package and `Charms-ios-<version>.xcframework.zip` are built on a Mac with `ios/build-rust.sh` and attached to the release by hand.
+
 ## 1.5.1
 
 ### Fixed
