@@ -3,7 +3,7 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
-## Unreleased
+## 1.3.0
 
 ### Added
 - Android library: `crates/charms-mobile` exposes the core through UniFFI, and `android/` builds it into an `.aar` for
