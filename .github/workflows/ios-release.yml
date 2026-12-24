@@ -1,0 +1,42 @@
+name: iOS release
+
+# On a version tag, builds Charms.xcframework and attaches the XCFramework zip and its SwiftPM checksum to the GitHub
+# release that release.yml creates for the same tag. It does not gate that release: if this macOS job does not start,
+# the Linux, Windows and Android assets still ship, and the iOS assets can be attached later by hand.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    name: Attach the iOS XCFramework to the release
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios
+      - name: Build the XCFramework
+        run: bash ios/build-rust.sh
+      - name: Package the zip and its checksum
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          zip_path="dist/Charms-ios-$v.xcframework.zip"
+          mkdir -p dist
+          (cd ios && zip -qr "../$zip_path" Charms.xcframework)
+          swift package compute-checksum "$zip_path" > "$zip_path.sha256"
+          cat "$zip_path.sha256"
+      - name: Wait for the release, then attach the iOS files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 1 120); do
+            gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 && break
+            sleep 30
+          done
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber

@@ -3,7 +3,7 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
-## Unreleased
+## 1.4.0
 
 ### Added
 - iOS library: `crates/charms-mobile` also builds for iOS, and `ios/` packages it as `Charms.xcframework` with Swift bindings. Minimum iOS 17; tested on iOS 18.5 and 26.3 simulators. See `docs/IOS.md`.
