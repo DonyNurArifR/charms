@@ -5,7 +5,10 @@ project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the
 
 ## Unreleased
 
+## 1.5.2
+
 ### Changed
+- Filtered searches are faster. The index is first asked for the top results without a filter, which runs across all cores, and the matches among them are kept. The old masked search runs only when the over-fetch would be too large or finds too few matches. At 1M rows of 384 dimensions, a filter matching 10% of rows takes 0.85 ms (was 2.87 ms), and a compound filter takes 1.61 ms (was 3.84 ms). Results are the exact top-k of the index's own ranking, and the public API is unchanged.
 - The iOS and macOS builds are no longer run by GitHub Actions. Apple-platform builds fail on GitHub macOS runners, so the Swift package and `Charms-ios-<version>.xcframework.zip` are built on a Mac with `ios/build-rust.sh` and attached to the release by hand.
 
 ## 1.5.1

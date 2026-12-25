@@ -51,12 +51,17 @@ A delete also holds the write lock while it compacts. Compaction runs when dead 
 | Case | p50 | p95 | p99 |
 |---|---|---|---|
 | No filter | 0.38 ms | 0.53 ms | 1.02 ms |
-| `tenant = A` (10%) | 2.87 ms | 3.34 ms | 3.56 ms |
-| Compound: `tenant = A AND category IN (faq, product) AND price >= 100` (~4%) | 3.84 ms | 4.20 ms | 4.50 ms |
-| `price = 5` (0.1%) | 0.29 ms | 0.31 ms | 0.33 ms |
+| `tenant = A` (10%) | 0.85 ms | 0.98 ms | 1.05 ms |
+| Compound: `tenant = A AND category IN (faq, product) AND price >= 100` (~4%) | 1.61 ms | 1.82 ms | 1.90 ms |
+| `price = 5` (0.1%) | 0.30 ms | 0.32 ms | 0.34 ms |
 
-Measured on the sparse-code build (fields store codes only for rows that have them). The compound row was 2.96 ms
-before that change, see the note on compound filters below.
+Filtered searches use an exact over-fetch: the index is asked for the top results without a mask, which runs across
+all cores, and the matches among them are kept. The masked search (single-threaded in TurboVec) runs only when the
+over-fetch would be too large or finds too few matches. Before this change the 10% filter took 2.87 ms and the compound
+filter 3.84 ms. The results are the exact top-k of the index's own ranking, checked against the full ranking in
+`tests/depth.rs`.
+
+Measured on the sparse-code build (fields store codes only for rows that have them).
 
 Measured with TurboVec 1.1.2. The 1.0.0 numbers, from the same day, are in the comparison below.
 

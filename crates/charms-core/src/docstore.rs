@@ -812,6 +812,18 @@ impl DocStore {
             })
     }
 
+    /// The id stored at a row number from `matching_rows`.
+    pub fn id_at(&self, row: u32) -> u64 {
+        self.rows[row as usize].id
+    }
+
+    /// Whether the live document with this id is one of `rows` (ascending, from `matching_rows`).
+    pub fn is_row_in(&self, id: u64, rows: &[u32]) -> bool {
+        self.by_id
+            .get(&id)
+            .is_some_and(|row| rows.binary_search(row).is_ok())
+    }
+
     /// Ids of live documents for which `filter` is TRUE (SQL semantics: NULL does not match).
     /// The filter must already be validated against the schema.
     pub fn matching_ids(&self, filter: &Filter) -> Result<Vec<u64>, CharmsError> {
