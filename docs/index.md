@@ -9,13 +9,11 @@ folder yourself.
 
 ## Install
 
-Build from a checkout for now. Prebuilt wheels are attached to each GitHub release.
-
 ```sh
-python -m venv .venv && . .venv/bin/activate
-pip install maturin pytest numpy
-maturin develop --release
+pip install charms-db
 ```
+
+The package is named `charms-db` on PyPI, and the import is still `import charms`. Prebuilt wheels cover Linux (x86_64 and aarch64) and Windows. On macOS there is no prebuilt wheel yet, so pip builds from source, which needs a Rust toolchain. To build from a checkout instead, see the README.
 
 ## A first search
 
