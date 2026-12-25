@@ -5,6 +5,17 @@ project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the
 
 ## Unreleased
 
+## 1.7.0
+
+### Added
+- In-memory databases in Rust: `VectorDB::in_memory()`. Nothing is written to disk, and the data lasts as long as the handle. Search, filters and kept vectors behave as they do in a file database.
+- WebAssembly build: the `charms-wasm` crate and the `charms-db-web` npm package (not yet published). It is an in-memory database for browsers with the same API as the Node.js package. Collections keep their vectors by default, so a browser returns the same ids and scores as the native package with kept vectors.
+- Node.js package `charms-db` (npm, not yet published): a typed API over the native module. It is an ES module and needs Node.js 22.12 or later.
+
+### Changed
+- TurboVec is vendored in `third_party/turbovec` as a Charms fork. It builds for 32-bit and WebAssembly targets, and its buffer sizes are checked for overflow. The changes are listed in `third_party/turbovec/FORK.md`. File-backed databases behave as before.
+- The Node.js binding and the WebAssembly binding share one JSON wire layer (`charms-wire`).
+
 ## 1.6.2
 
 ### Changed

@@ -12,8 +12,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "charms_mobileFFI",
-            url: "https://github.com/DonyNurArifR/charms/releases/download/v1.6.2/Charms-ios-1.6.2.xcframework.zip",
-            checksum: "8d548a138c6b6b109aa56a471308d5497c9831f3948294cae41a229836badcf1"
+            url: "https://github.com/DonyNurArifR/charms/releases/download/v1.7.0/Charms-ios-1.7.0.xcframework.zip",
+            checksum: "fce80ac52991d3d80179014ec9d1f165735979cb62170164f108abf05cabfd82"
         ),
         .target(
             name: "Charms",

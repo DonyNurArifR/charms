@@ -1,13 +1,12 @@
-'use strict';
-// The typed Charms API for Node.js. The native module (native.js, generated from crates/charms-node) does the work.
-// Values cross the boundary as JSON here, so metadata is encoded and decoded in this file.
-
-const native = require('./native.js');
+// The typed Charms API, shared by the Node.js and the WebAssembly packages. The native module does the work: the
+// N-API module (crates/charms-node) in Node.js, or the WebAssembly module (crates/charms-wasm) in the browser. The
+// entry file for each package passes its native module in. Values cross the boundary as JSON here, so metadata is
+// encoded and decoded in this file.
 
 const MAX_SAFE_ID = Number.MAX_SAFE_INTEGER;
 
 /** An error from Charms. `code` is one of the codes in index.d.ts, such as 'DIMENSION_MISMATCH'. */
-class CharmsError extends Error {
+export class CharmsError extends Error {
   constructor(code, message) {
     super(message);
     this.name = 'CharmsError';
@@ -30,7 +29,7 @@ function toCharmsError(e) {
  * Runs a native call. Some native methods hand back a failure as a returned Error rather than throwing it, so both
  * forms are converted here.
  */
-function call(fn) {
+export function callNative(fn) {
   let result;
   try {
     result = fn();
@@ -187,7 +186,7 @@ function decodeDocument(json) {
 }
 
 /** One collection. Created by `Database.createCollection` or `Database.getCollection`. */
-class Collection {
+export class Collection {
   constructor(native) {
     this._native = native;
   }
@@ -208,7 +207,7 @@ class Collection {
   /** Adds one document. */
   add(id, vector, text, metadata) {
     const meta = encodeMetadata(metadata);
-    call(() => this._native.add(checkId(id), checkVector(vector), String(text), JSON.stringify(meta)));
+    callNative(() => this._native.add(checkId(id), checkVector(vector), String(text), JSON.stringify(meta)));
   }
 
   /** Adds many documents atomically: all of them, or none. Returns how many were added. */
@@ -223,43 +222,43 @@ class Collection {
       flat.set(v, offset);
       offset += v.length;
     }
-    return call(() => this._native.addMany(JSON.stringify(encoded), flat));
+    return callNative(() => this._native.addMany(JSON.stringify(encoded), flat));
   }
 
   /** One document, or undefined if it does not exist. */
   get(id) {
-    const json = call(() => this._native.get(checkId(id)));
+    const json = callNative(() => this._native.get(checkId(id)));
     return json === null || json === undefined ? undefined : decodeDocument(json);
   }
 
   /** The documents that exist, in the order of the request's ids where present. */
   getMany(ids) {
-    const json = call(() => this._native.getMany(ids.map(checkId)));
+    const json = callNative(() => this._native.getMany(JSON.stringify(ids.map(checkId))));
     return JSON.parse(json).map((d) => ({ id: d.id, text: d.text, metadata: decodeMetadata(d.metadata) }));
   }
 
   delete(id) {
-    call(() => this._native.delete(checkId(id)));
+    callNative(() => this._native.delete(checkId(id)));
   }
 
   /** Returns how many were deleted. */
   deleteMany(ids) {
-    return call(() => this._native.deleteMany(ids.map(checkId)));
+    return callNative(() => this._native.deleteMany(JSON.stringify(ids.map(checkId))));
   }
 
   count() {
-    return call(() => this._native.count());
+    return callNative(() => this._native.count());
   }
 
   /** The name, count, dimension and bit width. */
   stats() {
-    const s = JSON.parse(call(() => this._native.stats()));
+    const s = JSON.parse(callNative(() => this._native.stats()));
     return { name: s.name, count: s.count, dimension: s.dimension ?? undefined, bitWidth: s.bitWidth };
   }
 
   /** Sets the quantizer from a flat sample of `n * dimension` values. */
   calibrate(sample) {
-    call(() => this._native.calibrate(checkVector(sample)));
+    callNative(() => this._native.calibrate(checkVector(sample)));
   }
 
   /** The nearest documents, best first. Options: `topK` (default 10) and `filter`. */
@@ -267,7 +266,7 @@ class Collection {
     const topK = options.topK ?? 10;
     if (!Number.isSafeInteger(topK) || topK <= 0) throw invalid('topK must be a whole number above zero');
     const filterJson = options.filter === undefined ? undefined : JSON.stringify(encodeFilter(options.filter));
-    const json = call(() => this._native.search(checkVector(vector), topK, filterJson));
+    const json = callNative(() => this._native.search(checkVector(vector), topK, filterJson));
     return JSON.parse(json).map((h) => ({
       id: h.id,
       score: h.score,
@@ -278,65 +277,63 @@ class Collection {
 }
 
 /** An open database. Close it with `close()` when done. */
-class Database {
-  constructor(native) {
+export class Database {
+  /** `defaults.keepVectors` is used when a collection does not say. */
+  constructor(native, defaults = {}) {
     this._native = native;
+    this._keepVectors = defaults.keepVectors ?? false;
   }
 
   get path() {
-    return call(() => this._native.path);
+    return callNative(() => this._native.path);
   }
 
   /** Creates a collection. `bitWidth` is 2, 3 or 4 (default 4). `keepVectors` stores originals for exact reranking. */
   createCollection(name, options = {}) {
-    const native = call(() =>
+    const native = callNative(() =>
       this._native.createCollection(
         name,
         options.dimension ?? undefined,
         options.bitWidth ?? 4,
-        options.keepVectors ?? false,
+        options.keepVectors ?? this._keepVectors,
       ),
     );
     return new Collection(native);
   }
 
   getCollection(name) {
-    return new Collection(call(() => this._native.getCollection(name)));
+    return new Collection(callNative(() => this._native.getCollection(name)));
   }
 
   listCollections() {
-    return call(() => this._native.listCollections());
+    return callNative(() => this._native.listCollections());
   }
 
   dropCollection(name) {
-    call(() => this._native.dropCollection(name));
+    callNative(() => this._native.dropCollection(name));
   }
 
   /** Repairs made when the database was opened. */
   recoveryReport() {
-    return JSON.parse(call(() => this._native.recoveryReport()));
+    return JSON.parse(callNative(() => this._native.recoveryReport()));
   }
 
   /** Re-runs crash reconciliation for one collection. */
   rebuild(name) {
-    return JSON.parse(call(() => this._native.rebuild(name)));
+    return JSON.parse(callNative(() => this._native.rebuild(name)));
   }
 
   flush() {
-    call(() => this._native.flush());
+    callNative(() => this._native.flush());
   }
 
   /** Flushes and releases the database. Later calls throw DATABASE_CLOSED. Closing twice is allowed. */
   close() {
-    call(() => this._native.close());
+    callNative(() => this._native.close());
   }
 }
 
-/**
- * Opens or creates a database. With no path, it lives in ./charms. `durable` syncs every write before it returns.
- */
-function openDatabase(path = './charms', options = {}) {
-  return new Database(call(() => native.openDatabase(path, options.durable ?? false)));
+/** Wraps a native database handle in the typed Database. */
+export function wrapDatabase(nativeDatabase, defaults = {}) {
+  return new Database(nativeDatabase, defaults);
 }
-
-module.exports = { openDatabase, CharmsError };

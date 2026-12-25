@@ -23,11 +23,11 @@ export declare class Collection {
   addMany(recordsJson: string, vectors: Float32Array): NapiResult<number>
   /** One document as JSON, or `null` if it does not exist. */
   get(id: number): NapiResult<string | undefined | null>
-  /** The documents that exist, as a JSON array. */
-  getMany(ids: Array<number>): NapiResult<string>
+  /** The documents that exist, as a JSON array. `idsJson` is a JSON array of ids. */
+  getMany(idsJson: string): NapiResult<string>
   delete(id: number): NapiResult<undefined>
-  /** Returns how many were deleted. */
-  deleteMany(ids: Array<number>): NapiResult<number>
+  /** Returns how many were deleted. `idsJson` is a JSON array of ids. */
+  deleteMany(idsJson: string): NapiResult<number>
   count(): NapiResult<number>
   /** Name, count, dimension and bit width, as JSON. */
   stats(): NapiResult<string>

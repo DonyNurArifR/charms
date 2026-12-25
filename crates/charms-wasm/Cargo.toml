@@ -1,0 +1,16 @@
+[package]
+name = "charms-wasm"
+version = "1.7.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "WebAssembly binding for Charms: an in-memory vector database for browsers."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+charms-core = { path = "../charms-core" }
+charms-wire = { path = "../charms-wire" }
+wasm-bindgen = "=0.2.127"

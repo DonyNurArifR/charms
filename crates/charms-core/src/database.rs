@@ -38,7 +38,10 @@ pub enum MetadataSync {
 /// ```
 pub struct VectorDB {
     root: PathBuf,
-    _lock: File,
+    /// `None` for an in-memory database, which has no directory to lock.
+    _lock: Option<File>,
+    /// True for a database in memory: no files, no lock, nothing to recover.
+    memory: bool,
     catalog: Arc<Catalog>,
     durable: bool,
     collections: RwLock<HashMap<String, Arc<Collection>>>,
@@ -62,6 +65,20 @@ impl Drop for VectorDB {
 }
 
 impl VectorDB {
+    /// A database that lives only in memory. Nothing is written to disk, and nothing is recovered, so its data is
+    /// gone when the handle is dropped. Used where there is no file system, such as the browser build.
+    pub fn in_memory() -> Self {
+        Self {
+            root: PathBuf::new(),
+            _lock: None,
+            memory: true,
+            catalog: Arc::new(Catalog::in_memory()),
+            durable: false,
+            collections: RwLock::new(HashMap::new()),
+            recovery: RecoveryReport::default(),
+        }
+    }
+
     /// Opens (or creates) a database with the default `MetadataSync::Normal`.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, CharmsError> {
         Self::open_with(path, MetadataSync::default())
@@ -102,7 +119,7 @@ impl VectorDB {
             };
             let collection = Arc::new(Collection::new(
                 &name,
-                plan.index_path,
+                Some(plan.index_path),
                 Arc::clone(&catalog),
                 plan.store,
                 docs,
@@ -118,7 +135,8 @@ impl VectorDB {
 
         Ok(Self {
             root,
-            _lock: lock,
+            _lock: Some(lock),
+            memory: false,
             catalog,
             durable,
             collections: RwLock::new(collections),
@@ -184,29 +202,34 @@ impl VectorDB {
             fields: Vec::new(),
             keep_vectors,
         })?;
-        // A log left behind by an interrupted create would block this one. The catalog did not
-        // list the collection, so the file holds nothing that was acknowledged.
-        let log = docs_path(&self.root, name);
-        if log.exists() {
-            fs::remove_file(&log).map_err(io_err)?;
-        }
-        // The same goes for a vector index left behind by an interrupted drop. Loading it would
-        // bring back the old collection's vectors, and reconciliation would then have to remove them.
-        let index = index_path(&self.root, name);
-        if index.exists() {
-            fs::remove_file(&index).map_err(io_err)?;
-        }
-        let docs = match DocStore::create(&log, Vec::new()) {
-            Ok(docs) => docs,
-            Err(e) => {
-                let _ = self.catalog.remove(name);
-                return Err(e);
+        let (docs, index_file) = if self.memory {
+            (DocStore::memory(Vec::new()), None)
+        } else {
+            // A log left behind by an interrupted create would block this one. The catalog did not
+            // list the collection, so the file holds nothing that was acknowledged.
+            let log = docs_path(&self.root, name);
+            if log.exists() {
+                fs::remove_file(&log).map_err(io_err)?;
             }
+            // The same goes for a vector index left behind by an interrupted drop. Loading it would
+            // bring back the old collection's vectors, and reconciliation would then have to remove them.
+            let index = index_path(&self.root, name);
+            if index.exists() {
+                fs::remove_file(&index).map_err(io_err)?;
+            }
+            let docs = match DocStore::create(&log, Vec::new()) {
+                Ok(docs) => docs,
+                Err(e) => {
+                    let _ = self.catalog.remove(name);
+                    return Err(e);
+                }
+            };
+            (docs, Some(index_path(&self.root, name)))
         };
 
         let collection = Arc::new(Collection::new(
             name,
-            index_path(&self.root, name),
+            index_file,
             Arc::clone(&self.catalog),
             store,
             docs,
@@ -266,8 +289,11 @@ impl VectorDB {
         // that none writes a temporary log after the files are gone.
         collection.close();
         collection.shutdown_compaction();
-        remove_compaction_temps(&self.root, name);
         self.catalog.remove(name)?;
+        if self.memory {
+            return Ok(());
+        }
+        remove_compaction_temps(&self.root, name);
         for path in [docs_path(&self.root, name), index_path(&self.root, name)] {
             if path.exists() {
                 fs::remove_file(&path).map_err(io_err)?;

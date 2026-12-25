@@ -70,7 +70,7 @@ fn main() {
         }
         t_vec += t.elapsed();
         let t = Instant::now();
-        store.sync(&index).unwrap();
+        store.sync(Some(&index)).unwrap();
         t_isync += t.elapsed();
         let t = Instant::now();
         docs.sync().unwrap();

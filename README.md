@@ -4,7 +4,7 @@ Embedded, lightweight, high-performance vector database for Python — a Rust
 core built on [TurboVec](https://github.com/RyanCodrai/turbovec) for vector
 search and a document log with in-memory indexes for metadata filtering.
 
-**Status: 1.6.2 is the latest release, on PyPI as `charms-db` (`pip install charms-db`).** The core, Python API, persistence and
+**Status: 1.7.0 is the latest release, on GitHub. The Python package on PyPI (`pip install charms-db`) is 1.6.2 until 1.7.0 is published there.** The core, Python API, persistence and
 crash recovery are implemented and tested. At 1M rows, filtered search takes
 0.3 to 3.0 ms against 0.4 ms unfiltered, depending on the filter. The design
 spec makes the filter path a pass/fail gate but sets no numeric threshold, so

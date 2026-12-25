@@ -5,6 +5,7 @@
 
 pub mod agent;
 pub mod catalog;
+mod clock;
 pub mod collection;
 pub mod database;
 pub mod docstore;

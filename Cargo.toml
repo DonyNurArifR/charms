@@ -4,5 +4,10 @@ members = [
     "crates/charms-python",
     "crates/charms-mobile",
     "crates/charms-node",
+    "crates/charms-wasm",
+    "crates/charms-wire",
 ]
+# third_party/turbovec is vendored upstream code. It builds as a path dependency of charms-core, but it is not a
+# workspace member, so the workspace lint gate does not apply to it.
+exclude = ["third_party/turbovec"]
 resolver = "2"

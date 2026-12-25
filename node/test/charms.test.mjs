@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase, CharmsError } from '../index.js';
+import { openDatabase, CharmsError } from '../index.mjs';
 
 function tempDir() {
   return mkdtempSync(join(tmpdir(), 'charms-node-'));

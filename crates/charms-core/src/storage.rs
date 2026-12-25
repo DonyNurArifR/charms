@@ -156,7 +156,9 @@ impl VectorStore {
     }
 
     /// Incremental persist to `path`, durable on return (fsync + atomic rename).
-    pub fn sync(&mut self, path: impl AsRef<Path>) -> Result<(), CharmsError> {
+    pub fn sync(&mut self, path: Option<&Path>) -> Result<(), CharmsError> {
+        // An in-memory collection has no index file to write.
+        let Some(path) = path else { return Ok(()) };
         self.index
             .sync(path)
             .map_err(|e| CharmsError::PersistenceError(e.to_string()))
@@ -354,7 +356,7 @@ mod tests {
         let path = dir.join("idx.cvec");
         let mut store = VectorStore::new(3, 4).unwrap();
         store.add(&[1.0, 2.0, 3.0], 9).unwrap();
-        store.sync(&path).unwrap();
+        store.sync(Some(&path)).unwrap();
         let loaded = VectorStore::load(&path, Some(3)).unwrap();
         assert!(loaded.contains(9));
         assert_eq!(loaded.dim(), Some(3));
