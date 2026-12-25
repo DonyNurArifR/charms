@@ -5,6 +5,11 @@ project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the
 
 ## Unreleased
 
+## 1.6.2
+
+### Changed
+- The Python package is published as `charms-db`, because PyPI does not allow the name `charms`. Install with `pip install charms-db`. The import is still `import charms`.
+
 ## 1.6.1
 
 ### Changed

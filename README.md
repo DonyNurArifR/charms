@@ -47,7 +47,13 @@ like one database.
 
 ## Usage
 
-Build the extension from a checkout (PyPI wheels come with the first release):
+Install the released package (import name `charms`):
+
+```sh
+pip install charms-db
+```
+
+Or build the extension from a checkout (PyPI wheels come with the first release):
 
 ```sh
 python -m venv .venv && . .venv/bin/activate

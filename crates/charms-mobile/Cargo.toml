@@ -1,6 +1,6 @@
 [package]
 name = "charms-mobile"
-version = "1.6.1"
+version = "1.6.2"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -18,7 +18,7 @@ name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
 
 [dependencies]
-charms-core = { version = "1.6.1", path = "../charms-core" }
+charms-core = { version = "1.6.2", path = "../charms-core" }
 chrono = "0.4"
 serde_json = "1"
 uniffi = { version = "0.33", features = ["cli"] }
