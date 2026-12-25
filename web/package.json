@@ -1,6 +1,6 @@
 {
   "name": "charms-db-web",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "description": "Charms for browsers: an in-memory vector database with typed metadata filtering (WebAssembly)",
   "license": "MIT OR Apache-2.0",
   "type": "module",

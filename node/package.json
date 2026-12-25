@@ -1,6 +1,6 @@
 {
   "name": "charms-db",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "description": "Embedded vector database with typed metadata filtering (Rust core, TurboVec + document log)",
   "license": "MIT OR Apache-2.0",
   "main": "index.mjs",
