@@ -431,7 +431,13 @@ pub fn read_quarantine(dir: String) -> Result<String, CharmsError> {
     let documents: Vec<serde_json::Value> = q
         .documents
         .iter()
-        .map(|d| serde_json::json!({ "id": d.id, "text": d.text, "metadata": d.metadata }))
+        .map(|d| {
+            let mut doc = serde_json::json!({ "id": d.id, "text": d.text, "metadata": d.metadata });
+            if let Some(vector) = &d.vector {
+                doc["vector"] = serde_json::json!(vector);
+            }
+            doc
+        })
         .collect();
     Ok(serde_json::json!({
         "collection": q.collection,
