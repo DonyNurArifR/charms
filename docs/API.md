@@ -70,6 +70,19 @@ is usable without calibration. Calibrating (`calibrate(sample)`) improves recall
 large uncalibrated ingest costs recall compared with calibrating first. Use a uniform random sample of
 your vectors, at least 256 of them (`n * dimension` floats).
 
+Measured recall@10 against exact search (1,500 vectors, dimension 64, 40 queries, uncalibrated):
+
+| Bits | `search` as is | Rerank, 5× candidates | Rerank, 10× candidates |
+|---|---|---|---|
+| 2 | 0.60 | 0.97 | 0.99 |
+| 3 | 0.79 | not measured | not measured |
+| 4 | 0.90 | 1.00 | 1.00 |
+
+Low bit widths can be made accurate without changing the index. Ask for `5 × top_k` candidates, keep the original
+vectors in your own code, and rescore those candidates with the exact inner product. Charms stores only the
+quantized vectors, so this rerank belongs to the caller. The figures are from one synthetic set and are not a
+guarantee for your data. Measure on a sample of your own vectors before you choose a bit width.
+
 ## Metadata values
 
 | Python type | Stored as | Notes |
