@@ -21,6 +21,13 @@ pub const MAX_ID: u64 = i64::MAX as u64;
 /// Scopes whose statistics are kept between calls.
 const SCOPE_CACHE_ENTRIES: usize = 16;
 
+/// Scores and ids of search results, best first.
+type ScoredIds = (Vec<f32>, Vec<u64>);
+
+/// The most results a filtered search asks the unmasked index for. Beyond it, a large top-k costs more than the
+/// masked search, which is why very selective filters skip the over-fetch.
+const FILTER_OVERFETCH_MAX: usize = 2048;
+
 /// The most uncommitted vectors an unfiltered search over-fetches for on its first pass. Above it, a search
 /// retries with the full over-fetch, and only when the first pass returned fewer than `top_k` committed results.
 const SEARCH_OVERFETCH_CAP: usize = 64;
@@ -1357,6 +1364,45 @@ impl Core {
         state.store.search(query, full, None)
     }
 
+    /// Exact top-k among filtered matches, without an allowlist. TurboVec runs an unmasked search across all cores,
+    /// but a masked one on a single thread. So this asks for the top `n` unmasked results and keeps the matches among
+    /// them. A match outside the top `n` scores no higher than the `n`th result, so when `k` matches are found they are
+    /// the exact top `k`. Returns `None`, and the caller runs the masked search, when too few matches are found or
+    /// when the search would cover most of the store anyway.
+    fn filtered_by_overfetch(
+        &self,
+        state: &State,
+        query: &[f32],
+        top_k: usize,
+        matched: usize,
+        rows: &[u32],
+    ) -> Result<Option<ScoredIds>, CharmsError> {
+        let k = top_k.min(matched);
+        let total = state.store.len();
+        // Expected matches among n results is n * matched / total. Aim for about twice the needed count.
+        let factor = (2.0 * total as f64 / matched as f64).ceil() as usize;
+        let n = k.saturating_mul(factor).min(total);
+        if k == 0 || n >= total / 2 || n > FILTER_OVERFETCH_MAX {
+            return Ok(None);
+        }
+        let (scores, ids) = state.store.search(query, n, None)?;
+        let mut out_scores = Vec::with_capacity(k);
+        let mut out_ids = Vec::with_capacity(k);
+        for (id, score) in ids.into_iter().zip(scores) {
+            if state.docs.is_row_in(id, rows) {
+                out_ids.push(id);
+                out_scores.push(score);
+                if out_ids.len() == k {
+                    break;
+                }
+            }
+        }
+        if out_ids.len() < k {
+            return Ok(None);
+        }
+        Ok(Some((out_scores, out_ids)))
+    }
+
     fn dimension_locked(&self, state: &State, _: ()) -> Option<usize> {
         state.store.dim()
     }
@@ -1413,18 +1459,33 @@ impl Core {
             }
             Some(filter) => {
                 validate(filter, state.docs.fields())?;
-                let candidates = state.docs.matching_ids(filter)?;
-                let live: Vec<u64> = candidates
-                    .into_iter()
-                    .filter(|id| state.store.contains(*id))
-                    .collect();
-                let matched = live.len();
-                if live.is_empty() {
+                let rows = state.docs.matching_rows(filter)?;
+                // With nothing pending and equal counts, every live document has a vector, so no per-row lookup
+                // is needed. Otherwise count only the rows whose vector is in the store.
+                let in_step = state.pending == 0 && state.store.len() == state.docs.live_count();
+                let matched = if in_step {
+                    rows.len()
+                } else {
+                    rows.iter()
+                        .filter(|&&row| state.store.contains(state.docs.id_at(row)))
+                        .count()
+                };
+                if matched == 0 {
                     return Ok((Vec::new(), 0));
                 }
-                let k = top_k.min(live.len());
-                let (scores, ids) = state.store.search(query, k, Some(&live))?;
-                (scores, ids, matched)
+                match self.filtered_by_overfetch(state, query, top_k, matched, &rows)? {
+                    Some((scores, ids)) => (scores, ids, matched),
+                    None => {
+                        let live: Vec<u64> = rows
+                            .iter()
+                            .map(|&row| state.docs.id_at(row))
+                            .filter(|id| state.store.contains(*id))
+                            .collect();
+                        let k = top_k.min(live.len());
+                        let (scores, ids) = state.store.search(query, k, Some(&live))?;
+                        (scores, ids, matched)
+                    }
+                }
             }
         };
         if ids.is_empty() {

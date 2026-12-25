@@ -638,3 +638,88 @@ fn caller_side_rerank_recovers_low_bit_recall() {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+/// The filtered search must return exactly the top-k of the index's own ranking among the matching documents, at
+/// every selectivity: common, rare, one match, and no match. This covers the over-fetch path and its fallback.
+#[test]
+fn filtered_search_is_exact_at_every_selectivity() {
+    const N: u64 = 20_000;
+    const DIMS: usize = 32;
+    const K: usize = 10;
+
+    let dir = temp_dir("filtered-exact");
+    let db = VectorDB::open(&dir).unwrap();
+    let c = db.create_collection("docs", Some(DIMS), 4).unwrap();
+    let mut rng = Lcg(7);
+    let records: Vec<charms_core::Record> = (0..N)
+        .map(|id| charms_core::Record {
+            id,
+            vector: rng.vector(DIMS),
+            text: format!("doc-{id}"),
+            metadata: vec![
+                ("bucket".to_string(), MetaValue::Integer((id % 100) as i64)),
+                ("only".to_string(), MetaValue::Integer(i64::from(id == 42))),
+            ],
+        })
+        .collect();
+    for chunk in records.chunks(1000) {
+        c.add_many(chunk).unwrap();
+    }
+
+    type Keep = Box<dyn Fn(u64) -> bool>;
+    let cases: Vec<(&str, charms_core::Filter, Keep)> = vec![
+        (
+            "half the rows",
+            charms_core::Filter::Lt {
+                field: "bucket".into(),
+                value: MetaValue::Integer(50),
+            },
+            Box::new(|id| id % 100 < 50),
+        ),
+        (
+            "1% of rows",
+            charms_core::Filter::Eq {
+                field: "bucket".into(),
+                value: MetaValue::Integer(7),
+            },
+            Box::new(|id| id % 100 == 7),
+        ),
+        (
+            "one row",
+            charms_core::Filter::Eq {
+                field: "only".into(),
+                value: MetaValue::Integer(1),
+            },
+            Box::new(|id| id == 42),
+        ),
+        (
+            "no rows",
+            charms_core::Filter::Eq {
+                field: "bucket".into(),
+                value: MetaValue::Integer(999),
+            },
+            Box::new(|_| false),
+        ),
+    ];
+    let query_rng = &mut Lcg(99);
+    for (label, filter, keep) in &cases {
+        for _ in 0..20 {
+            let q = query_rng.vector(DIMS);
+            // The reference is the index's full ranking: every row, in score order, then the matching ones.
+            let ranked = c.search(&q, N as usize, None).unwrap();
+            let truth: Vec<u64> = ranked.iter().map(|h| h.id).filter(|id| keep(*id)).collect();
+            let want: Vec<u64> = truth.iter().take(K).copied().collect();
+
+            let (hits, matched) = c.search_counted(&q, K, Some(filter)).unwrap();
+            assert_eq!(matched, truth.len(), "{label}: wrong match count");
+            let got: Vec<u64> = hits.iter().map(|h| h.id).collect();
+            assert_eq!(
+                got, want,
+                "{label}: filtered top-{K} differs from the index's ranking"
+            );
+        }
+    }
+    drop(c);
+    drop(db);
+    let _ = fs::remove_dir_all(&dir);
+}
