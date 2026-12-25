@@ -1,0 +1,22 @@
+[package]
+name = "charms-node"
+version = "1.6.2"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "charms_node"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+charms-core = { version = "1.6.2", path = "../charms-core" }
+chrono = "0.4"
+napi = { version = "3.18", default-features = false, features = ["napi9"] }
+napi-derive = "3.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+napi-build = "2"

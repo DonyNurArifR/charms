@@ -3,5 +3,6 @@ members = [
     "crates/charms-core",
     "crates/charms-python",
     "crates/charms-mobile",
+    "crates/charms-node",
 ]
 resolver = "2"

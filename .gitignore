@@ -54,3 +54,7 @@ graphify-out/
 *.dylib
 docs/_build/
 _site/
+
+# Node binding: installed packages and the compiled native module
+node/node_modules/
+node/*.node
