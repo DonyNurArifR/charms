@@ -188,7 +188,11 @@ fn f32_sort_key(x: f32) -> u32 {
 /// Inverse of [`f32_sort_key`].
 #[inline(always)]
 fn f32_from_sort_key(k: u32) -> f32 {
-    let mask = if k & 0x8000_0000 != 0 { 0x8000_0000 } else { 0xFFFF_FFFF };
+    let mask = if k & 0x8000_0000 != 0 {
+        0x8000_0000
+    } else {
+        0xFFFF_FFFF
+    };
     f32::from_bits(k ^ mask)
 }
 
@@ -443,7 +447,11 @@ fn rotate_batch_into(
                 *norm = n_val;
                 // Norms at or below MIN_INPUT_NORM have no representable
                 // direction; scale 0 is the documented outcome (#286).
-                let inv = if n_val > crate::MIN_INPUT_NORM { 1.0 / n_val } else { 0.0 };
+                let inv = if n_val > crate::MIN_INPUT_NORM {
+                    1.0 / n_val
+                } else {
+                    0.0
+                };
                 rotation.apply_scaled_into(src, inv, row, scratch);
                 for (d, &s) in dst_row.iter_mut().zip(row.iter()) {
                     d.write(s);
@@ -540,7 +548,15 @@ pub(crate) fn encode(
     let norms = rotate_batch_into(vectors, n, dim, rotation, rotated_scratch);
     let rotated = std::mem::take(rotated_scratch);
     encode_prerotated(
-        &rotated, &norms, n, dim, boundaries, centroids, bit_width, calibration, packed_out,
+        &rotated,
+        &norms,
+        n,
+        dim,
+        boundaries,
+        centroids,
+        bit_width,
+        calibration,
+        packed_out,
         scales_out,
     );
     *rotated_scratch = rotated;
@@ -602,8 +618,7 @@ pub(crate) fn encode_prerotated(
     // The table costs O(2^bits * dim) to build, so it only pays once the
     // batch is a few rows deep; below that the kernel computes the same
     // values inline (identical ops, identical results).
-    let centroid_orig: Option<Vec<f64>> = (KERNEL_USES_RECON_TABLE
-        && n >= RECON_TABLE_MIN_ROWS)
+    let centroid_orig: Option<Vec<f64>> = (KERNEL_USES_RECON_TABLE && n >= RECON_TABLE_MIN_ROWS)
         .then(|| build_recon_table(bit_width, dim, centroids, &inv_scale_tq, shift));
 
     let bytes_per_plane = dim / 8;
@@ -630,19 +645,49 @@ pub(crate) fn encode_prerotated(
     // at construction). Identical operations, identical bytes.
     match bit_width {
         2 => quantize_batch::<2>(
-            packed, scales, rotated, shift, scale_tq, &inv_scale_tq,
-            centroid_orig.as_deref(), boundaries, centroids, norms, dim,
-            bytes_per_row, bytes_per_plane,
+            packed,
+            scales,
+            rotated,
+            shift,
+            scale_tq,
+            &inv_scale_tq,
+            centroid_orig.as_deref(),
+            boundaries,
+            centroids,
+            norms,
+            dim,
+            bytes_per_row,
+            bytes_per_plane,
         ),
         3 => quantize_batch::<3>(
-            packed, scales, rotated, shift, scale_tq, &inv_scale_tq,
-            centroid_orig.as_deref(), boundaries, centroids, norms, dim,
-            bytes_per_row, bytes_per_plane,
+            packed,
+            scales,
+            rotated,
+            shift,
+            scale_tq,
+            &inv_scale_tq,
+            centroid_orig.as_deref(),
+            boundaries,
+            centroids,
+            norms,
+            dim,
+            bytes_per_row,
+            bytes_per_plane,
         ),
         4 => quantize_batch::<4>(
-            packed, scales, rotated, shift, scale_tq, &inv_scale_tq,
-            centroid_orig.as_deref(), boundaries, centroids, norms, dim,
-            bytes_per_row, bytes_per_plane,
+            packed,
+            scales,
+            rotated,
+            shift,
+            scale_tq,
+            &inv_scale_tq,
+            centroid_orig.as_deref(),
+            boundaries,
+            centroids,
+            norms,
+            dim,
+            bytes_per_row,
+            bytes_per_plane,
         ),
         other => unreachable!("unsupported bit_width {other}"),
     }
@@ -707,7 +752,8 @@ fn quantize_batch<const BITS: usize>(
     bytes_per_row: usize,
     bytes_per_plane: usize,
 ) {
-    packed.par_chunks_mut(bytes_per_row)
+    packed
+        .par_chunks_mut(bytes_per_row)
         .zip(scales.par_iter_mut())
         .enumerate()
         .for_each_init(
@@ -715,9 +761,17 @@ fn quantize_batch<const BITS: usize>(
             |row_buf, (i, (packed_row, scale))| {
                 let rot_orig = &rotated[i * dim..(i + 1) * dim];
                 *scale = fused_quantize_scale_pack::<BITS>(
-                    rot_orig, shift, scale_tq, inv_scale_tq,
-                    centroid_orig, boundaries, centroids, norms[i],
-                    row_buf, dim, bytes_per_plane,
+                    rot_orig,
+                    shift,
+                    scale_tq,
+                    inv_scale_tq,
+                    centroid_orig,
+                    boundaries,
+                    centroids,
+                    norms[i],
+                    row_buf,
+                    dim,
+                    bytes_per_plane,
                 );
                 // The kernels overwrite every byte of the row, so the
                 // per-thread staging row publishes fully-written bytes
@@ -1075,10 +1129,8 @@ fn fused_quantize_scale_pack<const BITS: usize>(
                     let b_high = vdupq_n_f32(boundaries[8 + k]);
                     let bv_lo = vbslq_f32(m_lo, b_high, b_low);
                     let bv_hi = vbslq_f32(m_hi, b_high, b_low);
-                    acc_lo =
-                        vaddq_u32(acc_lo, vshrq_n_u32::<31>(vcgtq_f32(vals_lo, bv_lo)));
-                    acc_hi =
-                        vaddq_u32(acc_hi, vshrq_n_u32::<31>(vcgtq_f32(vals_hi, bv_hi)));
+                    acc_lo = vaddq_u32(acc_lo, vshrq_n_u32::<31>(vcgtq_f32(vals_lo, bv_lo)));
+                    acc_hi = vaddq_u32(acc_hi, vshrq_n_u32::<31>(vcgtq_f32(vals_hi, bv_hi)));
                 }
             } else {
                 for bi in 0..(1usize << BITS) - 1 {
@@ -1110,8 +1162,8 @@ fn fused_quantize_scale_pack<const BITS: usize>(
                 Some(table) => {
                     for k in 0..8 {
                         let d = offset + k;
-                        terms[k] = (rot_orig[d] as f64)
-                            * table[d * (1 << BITS) + counts[k] as usize];
+                        terms[k] =
+                            (rot_orig[d] as f64) * table[d * (1 << BITS) + counts[k] as usize];
                     }
                 }
                 None => {
@@ -1220,14 +1272,32 @@ fn fused_quantize_scale_pack<const BITS: usize>(
     if std::arch::is_x86_feature_detected!("avx2") {
         unsafe {
             fused_quantize_scale_pack_avx2::<BITS>(
-                rot_orig, shift, scale_tq, inv_scale_tq, centroid_orig,
-                boundaries, centroids, norm, packed_row, dim, bytes_per_plane,
+                rot_orig,
+                shift,
+                scale_tq,
+                inv_scale_tq,
+                centroid_orig,
+                boundaries,
+                centroids,
+                norm,
+                packed_row,
+                dim,
+                bytes_per_plane,
             )
         }
     } else {
         fused_quantize_scale_pack_scalar::<BITS>(
-            rot_orig, shift, scale_tq, inv_scale_tq, centroid_orig,
-            boundaries, centroids, norm, packed_row, dim, bytes_per_plane,
+            rot_orig,
+            shift,
+            scale_tq,
+            inv_scale_tq,
+            centroid_orig,
+            boundaries,
+            centroids,
+            norm,
+            packed_row,
+            dim,
+            bytes_per_plane,
         )
     }
 }
@@ -1338,10 +1408,7 @@ unsafe fn fused_quantize_scale_pack_avx2<const BITS: usize>(
         // shift-to-sign-bit plus a movemask. Same bits, same positions as
         // the scalar `byte |= ((code >> p) & 1) << (7 - k)` loop, minus
         // the 8 read-modify-writes per byte.
-        let rev = _mm256_permutevar8x32_epi32(
-            acc,
-            _mm256_setr_epi32(7, 6, 5, 4, 3, 2, 1, 0),
-        );
+        let rev = _mm256_permutevar8x32_epi32(acc, _mm256_setr_epi32(7, 6, 5, 4, 3, 2, 1, 0));
         for p in 0..BITS {
             let bit = _mm256_sll_epi32(rev, _mm_cvtsi32_si128(31 - p as i32));
             let m = _mm256_movemask_ps(_mm256_castsi256_ps(bit)) as u8;
@@ -1407,8 +1474,17 @@ fn fused_quantize_scale_pack<const BITS: usize>(
     bytes_per_plane: usize,
 ) -> f32 {
     fused_quantize_scale_pack_scalar::<BITS>(
-        rot_orig, shift, scale_tq, inv_scale_tq, centroid_orig,
-        boundaries, centroids, norm, packed_row, dim, bytes_per_plane,
+        rot_orig,
+        shift,
+        scale_tq,
+        inv_scale_tq,
+        centroid_orig,
+        boundaries,
+        centroids,
+        norm,
+        packed_row,
+        dim,
+        bytes_per_plane,
     )
 }
 
@@ -1447,7 +1523,9 @@ fn fused_quantize_scale_pack_scalar<const BITS: usize>(
             let calib = (rot_orig[j] + shift[j]) * scale_tq[j];
             let mut v = 0u8;
             for bi in 0..(1usize << BITS) - 1 {
-                if calib > boundaries[bi] { v += 1; }
+                if calib > boundaries[bi] {
+                    v += 1;
+                }
             }
             *code = v;
             // Same table-or-inline split as the aarch64 kernel. Both
@@ -1455,9 +1533,11 @@ fn fused_quantize_scale_pack_scalar<const BITS: usize>(
             // it — so they are bit-identical by construction (#410).
             let centroid_in_orig = match centroid_orig {
                 Some(table) => table[j * (1 << BITS) + v as usize],
-                None => {
-                    recon_entry(centroids[v as usize], inv_scale_tq[j] as f64, shift[j] as f64)
-                }
+                None => recon_entry(
+                    centroids[v as usize],
+                    inv_scale_tq[j] as f64,
+                    shift[j] as f64,
+                ),
             };
             chains[j % 4] += (rot_orig[j] as f64) * centroid_in_orig;
         }
@@ -1538,8 +1618,16 @@ mod simd_identity_tests {
                 for table_opt in [None, Some(table.as_slice())] {
                     let mut expect = vec![0u8; bytes_per_row];
                     let scale_ref = fused_quantize_scale_pack_scalar::<BITS>(
-                        &rot, &shift, &scale_tq, &inv_scale_tq, table_opt,
-                        &boundaries, &centroids, norm, &mut expect, dim,
+                        &rot,
+                        &shift,
+                        &scale_tq,
+                        &inv_scale_tq,
+                        table_opt,
+                        &boundaries,
+                        &centroids,
+                        norm,
+                        &mut expect,
+                        dim,
                         bytes_per_plane,
                     );
 
@@ -1553,8 +1641,16 @@ mod simd_identity_tests {
                     {
                         let mut p = vec![0u8; bytes_per_row];
                         let sc = fused_quantize_scale_pack::<BITS>(
-                            &rot, &shift, &scale_tq, &inv_scale_tq, table_opt,
-                            &boundaries, &centroids, norm, &mut p, dim,
+                            &rot,
+                            &shift,
+                            &scale_tq,
+                            &inv_scale_tq,
+                            table_opt,
+                            &boundaries,
+                            &centroids,
+                            norm,
+                            &mut p,
+                            dim,
                             bytes_per_plane,
                         );
                         paths.push(("dispatch", p, sc));
@@ -1564,8 +1660,16 @@ mod simd_identity_tests {
                         let mut p = vec![0u8; bytes_per_row];
                         let sc = unsafe {
                             fused_quantize_scale_pack_avx2::<BITS>(
-                                &rot, &shift, &scale_tq, &inv_scale_tq, table_opt,
-                                &boundaries, &centroids, norm, &mut p, dim,
+                                &rot,
+                                &shift,
+                                &scale_tq,
+                                &inv_scale_tq,
+                                table_opt,
+                                &boundaries,
+                                &centroids,
+                                norm,
+                                &mut p,
+                                dim,
                                 bytes_per_plane,
                             )
                         };
@@ -1574,7 +1678,8 @@ mod simd_identity_tests {
 
                     for (name, packed, scale) in &paths {
                         assert_eq!(
-                            packed, &expect,
+                            packed,
+                            &expect,
                             "BITS={BITS} row {i} table={} path={name} packed bytes diverge",
                             table_opt.is_some()
                         );
@@ -1666,8 +1771,9 @@ mod simd_identity_tests {
             // every plausible reordering collapses to the same value,
             // exactly as in the end-to-end threshold test.
             let shift: Vec<f32> = (0..dim).map(|d| (d as f32 * 0.001) - 0.01).collect();
-            let inv_scale_tq: Vec<f32> =
-                (0..dim).map(|d| 1.0 / (1.0 + (d as f32 * 0.0005))).collect();
+            let inv_scale_tq: Vec<f32> = (0..dim)
+                .map(|d| 1.0 / (1.0 + (d as f32 * 0.0005)))
+                .collect();
             let table = build_recon_table(BITS, dim, &centroids, &inv_scale_tq, &shift);
 
             let n_codes = 1usize << BITS;
@@ -1680,8 +1786,7 @@ mod simd_identity_tests {
             for d in 0..dim {
                 for c in 0..n_codes {
                     // The kernels' inline form, verbatim.
-                    let want =
-                        (centroids[c] as f64) * (inv_scale_tq[d] as f64) - (shift[d] as f64);
+                    let want = (centroids[c] as f64) * (inv_scale_tq[d] as f64) - (shift[d] as f64);
                     let got = table[d * n_codes + c];
                     assert_eq!(
                         got.to_bits(),
@@ -1709,8 +1814,18 @@ mod simd_identity_tests {
     fn f32_sort_key_is_order_preserving_and_invertible() {
         let mut vals: Vec<f32> = pseudo_rows(1, 4096, 0xC0FFEE);
         vals.extend_from_slice(&[
-            0.0, -0.0, 1.0, -1.0, f32::MIN_POSITIVE, -f32::MIN_POSITIVE,
-            f32::MAX, f32::MIN, 1e-30, -1e-30, 3.5, -3.5,
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            f32::MIN_POSITIVE,
+            -f32::MIN_POSITIVE,
+            f32::MAX,
+            f32::MIN,
+            1e-30,
+            -1e-30,
+            3.5,
+            -3.5,
         ]);
         for &x in &vals {
             assert_eq!(
@@ -1769,7 +1884,9 @@ mod simd_identity_tests {
         crate::rotation::tests::require_simd_features();
         // Multiples of 8 (every index path) plus non-multiples and
         // sub-chain lengths, which exercise the scalar tail.
-        for len in [8usize, 16, 24, 64, 200, 768, 1000, 1536, 3072, 1, 5, 7, 9, 15] {
+        for len in [
+            8usize, 16, 24, 64, 200, 768, 1000, 1536, 3072, 1, 5, 7, 9, 15,
+        ] {
             for seed in [1u64, 0xD1536, 0xFFFF_FFFF] {
                 let row = pseudo_rows(1, len, seed);
                 let scalar = norm_sq_scalar(&row).sqrt();
@@ -1803,10 +1920,9 @@ mod simd_identity_tests {
         for (j, &x) in row.iter().enumerate() {
             chains[j % NORM_CHAINS] += x * x;
         }
-        let expect =
-            (((chains[0] + chains[1]) + (chains[2] + chains[3]))
-                + ((chains[4] + chains[5]) + (chains[6] + chains[7])))
-                .sqrt();
+        let expect = (((chains[0] + chains[1]) + (chains[2] + chains[3]))
+            + ((chains[4] + chains[5]) + (chains[6] + chains[7])))
+            .sqrt();
         assert_eq!(simd_norm(&row).to_bits(), expect.to_bits());
         // sum of squares 1..16 = 1496; sqrt is exact enough to state.
         assert_eq!(NORM_CHAINS, 8, "NORM_CHAINS is part of the encode contract");
@@ -1921,7 +2037,10 @@ mod anchor_tests {
                 p_hi > prev,
                 "bits={bits}: anchor probability {p_hi} did not widen past {prev}"
             );
-            assert!((p_lo + p_hi - 1.0).abs() < 1e-12, "anchor must stay symmetric");
+            assert!(
+                (p_lo + p_hi - 1.0).abs() < 1e-12,
+                "anchor must stay symmetric"
+            );
             assert_eq!(qc_lo, -qc_hi, "canonical targets must stay symmetric");
             // The targets are the codebook's own edges, not an interior
             // quantile of the marginal.

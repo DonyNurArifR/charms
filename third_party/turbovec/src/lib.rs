@@ -62,10 +62,10 @@
 )]
 
 pub mod codebook;
+pub mod convert;
 pub mod encode;
 pub mod error;
 pub mod id_map;
-pub mod convert;
 pub mod io;
 mod io_v7;
 pub mod pack;
@@ -277,10 +277,24 @@ impl BlockedCache {
     fn build(packed: &[u8], n_vectors: usize, bits: usize, dim: usize) -> Self {
         if pack::planes_wanted(bits, dim / (8 / bits), n_vectors) {
             let (data, low, n_blocks) = pack::planes_repack(packed, n_vectors, bits, dim);
-            return Self { data, low, n_blocks, stats: OnceLock::new(), sample: OnceLock::new(), centre: OnceLock::new() };
+            return Self {
+                data,
+                low,
+                n_blocks,
+                stats: OnceLock::new(),
+                sample: OnceLock::new(),
+                centre: OnceLock::new(),
+            };
         }
         let (data, n_blocks) = pack::repack(packed, n_vectors, bits, dim);
-        Self { data, low: Vec::new(), n_blocks, stats: OnceLock::new(), sample: OnceLock::new(), centre: OnceLock::new() }
+        Self {
+            data,
+            low: Vec::new(),
+            n_blocks,
+            stats: OnceLock::new(),
+            sample: OnceLock::new(),
+            centre: OnceLock::new(),
+        }
     }
 
     /// Whether this cache is in the planes layout (`data` the sign region,
@@ -896,9 +910,7 @@ impl TurboQuantIndex {
             }),
             "a slot about to be written by add still holds a removal capture",
         );
-        let rotation = self
-            .rotation
-            .get_or_init(|| rotation::Rotation::new(dim));
+        let rotation = self.rotation.get_or_init(|| rotation::Rotation::new(dim));
         if self.boundaries.get().is_none() || self.centroids.get().is_none() {
             let (boundaries, centroids) = codebook::codebook(self.bit_width, dim);
             let _ = self.boundaries.set(boundaries);
@@ -926,9 +938,8 @@ impl TurboQuantIndex {
         // unset — the O(n·dim) materialization never runs for the
         // load→add→search/save flow. Everywhere else, materialize and
         // append in place as before.
-        let lazy_append = self.n_vectors > 0
-            && self.packed_codes.get().is_none()
-            && self.blocked.get().is_some();
+        let lazy_append =
+            self.n_vectors > 0 && self.packed_codes.get().is_none() && self.blocked.get().is_some();
         if !lazy_append {
             // Materialize the packed rows (a v6-loaded index rebuilds
             // them from the still-valid blocked cache) so encode has the
@@ -1028,7 +1039,13 @@ impl TurboQuantIndex {
             cache.centre = OnceLock::new();
             if cache.is_planes() {
                 pack::planes_append_lanes(
-                    &mut cache.data, &mut cache.low, &packed_codes, old_n, n, bit_width, dim,
+                    &mut cache.data,
+                    &mut cache.low,
+                    &packed_codes,
+                    old_n,
+                    n,
+                    bit_width,
+                    dim,
                 );
             } else {
                 pack::append_lanes(&mut cache.data, &packed_codes, old_n, n, bit_width, dim);
@@ -1112,7 +1129,12 @@ impl TurboQuantIndex {
                 }
                 if was_planes {
                     pack::planes_repack_block_range(
-                        &packed_codes, new_n, bit_width, dim, first_block, new_n_blocks,
+                        &packed_codes,
+                        new_n,
+                        bit_width,
+                        dim,
+                        first_block,
+                        new_n_blocks,
                     )
                 } else {
                     (
@@ -1496,9 +1518,7 @@ impl TurboQuantIndex {
             });
         }
 
-        let rotation = self
-            .rotation
-            .get_or_init(|| rotation::Rotation::new(dim));
+        let rotation = self.rotation.get_or_init(|| rotation::Rotation::new(dim));
         let centroids = self.centroids.get_or_init(|| {
             let (_, c) = codebook::codebook(self.bit_width, dim);
             c
@@ -1557,7 +1577,12 @@ impl TurboQuantIndex {
             let nbg = dim / (8 / self.bit_width);
             let stats = *blocked.stats.get_or_init(|| {
                 pack::planes_stats(
-                    &blocked.data, &blocked.low, self.n_vectors, self.bit_width, nbg, centroids,
+                    &blocked.data,
+                    &blocked.low,
+                    self.n_vectors,
+                    self.bit_width,
+                    nbg,
+                    centroids,
                 )
             });
             let sample = blocked.sample.get_or_init(|| {
@@ -1565,13 +1590,15 @@ impl TurboQuantIndex {
             });
             // The sign stage's centre term needs a calibration to centre on.
             let centre = (!self.tqplus_shift.is_empty()).then(|| {
-                blocked.centre.get_or_init(|| {
-                    let w: Vec<f32> = (0..dim)
-                        .map(|d| stats.m * self.tqplus_shift[d] / self.tqplus_scale[d])
-                        .collect();
-                    pack::planes_centre(&blocked.data, self.n_vectors, dim / 8, &w)
-                })
-                .as_slice()
+                blocked
+                    .centre
+                    .get_or_init(|| {
+                        let w: Vec<f32> = (0..dim)
+                            .map(|d| stats.m * self.tqplus_shift[d] / self.tqplus_scale[d])
+                            .collect();
+                        pack::planes_centre(&blocked.data, self.n_vectors, dim / 8, &w)
+                    })
+                    .as_slice()
             });
             Some(search::PlanesRef {
                 low: &blocked.low,
@@ -1629,8 +1656,7 @@ impl TurboQuantIndex {
         if self.n_vectors == 0 {
             return;
         }
-        self.rotation
-            .get_or_init(|| rotation::Rotation::new(dim));
+        self.rotation.get_or_init(|| rotation::Rotation::new(dim));
         self.centroids.get_or_init(|| {
             let (_, c) = codebook::codebook(self.bit_width, dim);
             c
@@ -1684,8 +1710,7 @@ impl TurboQuantIndex {
             return std::collections::HashMap::new();
         }
         let dim = self.dim.expect("captures exist, so dim is committed");
-        let (_, n_byte_groups, _) =
-            pack::blocked_geometry(self.n_vectors, self.bit_width, dim);
+        let (_, n_byte_groups, _) = pack::blocked_geometry(self.n_vectors, self.bit_width, dim);
         let mut m = std::collections::HashMap::with_capacity(self.sync_capture_at.len());
         for &(slot, off) in &self.sync_capture_at {
             m.insert(slot as usize, (off as usize, n_byte_groups));
@@ -1717,13 +1742,9 @@ impl TurboQuantIndex {
         let layout = self.unit_layout();
         let unit_codes = |from: usize, to: usize| self.unit_codes_range(layout, from, to);
         let capture_lookup = self.capture_lookup();
-        let row_codes = |idx: usize, out: &mut Vec<u8>| {
-            match capture_lookup.get(&idx) {
-                Some(&(off, len)) => {
-                    out.extend_from_slice(&self.sync_capture_buf[off..off + len])
-                }
-                None => out.extend_from_slice(&self.seq_row(idx)),
-            }
+        let row_codes = |idx: usize, out: &mut Vec<u8>| match capture_lookup.get(&idx) {
+            Some(&(off, len)) => out.extend_from_slice(&self.sync_capture_buf[off..off + len]),
+            None => out.extend_from_slice(&self.seq_row(idx)),
         };
         let source = io_v7::SyncSource {
             kind,
@@ -1745,7 +1766,13 @@ impl TurboQuantIndex {
         // plan `sync` would actually run, barriers included.
         let stale_ahead = match (&self.sync_cursor, &self.sync_path) {
             (Some(c), Some(p)) => {
-                let geo = io_v7::Geo::v8(kind, dim, self.bit_width, self.tqplus_shift.len(), self.unit_layout());
+                let geo = io_v7::Geo::v8(
+                    kind,
+                    dim,
+                    self.bit_width,
+                    self.tqplus_shift.len(),
+                    self.unit_layout(),
+                );
                 match io_v7::cursor_state(p, c, &geo) {
                     Ok(io_v7::CursorState::Intact { stale_ahead }) => stale_ahead,
                     _ => None,
@@ -1755,7 +1782,8 @@ impl TurboQuantIndex {
         };
         io_v7::plan_incremental(
             &source,
-            self.sync_cursor.expect("plan_next_sync on an unbound index"),
+            self.sync_cursor
+                .expect("plan_next_sync on an unbound index"),
             &self.sync_pending,
             &self.sync_fresh,
             stale_ahead,
@@ -1829,7 +1857,15 @@ impl TurboQuantIndex {
         match self.blocked.get() {
             Some(cache) if cache.is_planes() => {
                 for b in from / BLOCK..to / BLOCK {
-                    pack::planes_unit_codes(&cache.data, &cache.low, self.bit_width, row_bytes, b, self.n_vectors, &mut out);
+                    pack::planes_unit_codes(
+                        &cache.data,
+                        &cache.low,
+                        self.bit_width,
+                        row_bytes,
+                        b,
+                        self.n_vectors,
+                        &mut out,
+                    );
                 }
             }
             _ => {
@@ -1839,7 +1875,15 @@ impl TurboQuantIndex {
                 let n_range = (to - from).min(self.n_vectors.saturating_sub(from));
                 let (sign, low) = pack::planes_from_seq(&seq, self.bit_width, row_bytes, n_range);
                 for b in 0..(to - from) / BLOCK {
-                    pack::planes_unit_codes(&sign, &low, self.bit_width, row_bytes, b, n_range, &mut out);
+                    pack::planes_unit_codes(
+                        &sign,
+                        &low,
+                        self.bit_width,
+                        row_bytes,
+                        b,
+                        n_range,
+                        &mut out,
+                    );
                 }
             }
         }
@@ -1955,7 +1999,11 @@ impl TurboQuantIndex {
             let _ = self.centroids.set(c);
         }
         // A v7 image (a conversion down) always holds the sequential rows.
-        let layout = if version == 8 { self.unit_layout() } else { io_v7::LAYOUT_SEQ };
+        let layout = if version == 8 {
+            self.unit_layout()
+        } else {
+            io_v7::LAYOUT_SEQ
+        };
         let unit_codes = |from: usize, to: usize| self.unit_codes_range(layout, from, to);
         let capture_lookup = self.capture_lookup();
         let row_codes = |idx: usize, out: &mut Vec<u8>| match capture_lookup.get(&idx) {
@@ -1996,12 +2044,21 @@ impl TurboQuantIndex {
 
     /// One full image in the given container version: 8 (this build's
     /// own), or 7 for [`crate::convert`]'s conversion down.
-    pub(crate) fn image_in_version(&self, kind: u8, ids_full: Option<&[u64]>, version: u8) -> std::io::Result<Vec<u8>> {
+    pub(crate) fn image_in_version(
+        &self,
+        kind: u8,
+        ids_full: Option<&[u64]>,
+        version: u8,
+    ) -> std::io::Result<Vec<u8>> {
         self.with_sync_source(kind, ids_full, version, io_v7::image_bytes)
     }
 
     /// Bytes [`Self::v7_image`] would produce, without building it.
-    pub(crate) fn v7_image_len(&self, kind: u8, ids_full: Option<&[u64]>) -> std::io::Result<usize> {
+    pub(crate) fn v7_image_len(
+        &self,
+        kind: u8,
+        ids_full: Option<&[u64]>,
+    ) -> std::io::Result<usize> {
         self.with_sync_source(kind, ids_full, 8, io_v7::image_len)
     }
 
@@ -2025,7 +2082,13 @@ impl TurboQuantIndex {
             let _ = self.boundaries.set(b);
             let _ = self.centroids.set(c);
         }
-        let geo = io_v7::Geo::v8(kind, dim, self.bit_width, self.tqplus_shift.len(), self.unit_layout());
+        let geo = io_v7::Geo::v8(
+            kind,
+            dim,
+            self.bit_width,
+            self.tqplus_shift.len(),
+            self.unit_layout(),
+        );
         // The identity check runs whenever this index is BOUND to the
         // path — including when a calibrate has queued a compaction.
         // Deciding "full rewrite" without opening the file would skip
@@ -2060,13 +2123,9 @@ impl TurboQuantIndex {
             let layout = self.unit_layout();
             let unit_codes = |from: usize, to: usize| self.unit_codes_range(layout, from, to);
             let capture_lookup = self.capture_lookup();
-            let row_codes = |idx: usize, out: &mut Vec<u8>| {
-                match capture_lookup.get(&idx) {
-                    Some(&(off, len)) => {
-                        out.extend_from_slice(&self.sync_capture_buf[off..off + len])
-                    }
-                    None => out.extend_from_slice(&self.seq_row(idx)),
-                }
+            let row_codes = |idx: usize, out: &mut Vec<u8>| match capture_lookup.get(&idx) {
+                Some(&(off, len)) => out.extend_from_slice(&self.sync_capture_buf[off..off + len]),
+                None => out.extend_from_slice(&self.seq_row(idx)),
             };
             let source = io_v7::SyncSource {
                 kind,
@@ -2097,15 +2156,12 @@ impl TurboQuantIndex {
                         &self.sync_fresh,
                         stale_ahead,
                     ) {
-                        Some(plan) => {
-                            io_v7::run_sync(path, &plan).map(|c| (c, plan.carried))
-                        }
+                        Some(plan) => io_v7::run_sync(path, &plan).map(|c| (c, plan.carried)),
                         None => io_v7::write_full(path, &source, self.calib_gen)
                             .map(|c| (c, Vec::new())),
                     }
                 }
-                _ => io_v7::write_full(path, &source, self.calib_gen)
-                    .map(|c| (c, Vec::new())),
+                _ => io_v7::write_full(path, &source, self.calib_gen).map(|c| (c, Vec::new())),
             }
         };
         match result {
@@ -2181,7 +2237,14 @@ impl TurboQuantIndex {
                 let mut data = l.sign;
                 let (nsg, _) = pack::planes_geom(l.bit_width, nbg);
                 pack::planes_sign_to_native(&mut data, nsg);
-                BlockedCache { data, low: l.low, n_blocks, stats: OnceLock::new(), sample: OnceLock::new(), centre: OnceLock::new() }
+                BlockedCache {
+                    data,
+                    low: l.low,
+                    n_blocks,
+                    stats: OnceLock::new(),
+                    sample: OnceLock::new(),
+                    centre: OnceLock::new(),
+                }
             }
             // A planes file on a host (or at a size) that scans whole:
             // back through the packed rows to the sequential layout, from
@@ -2190,26 +2253,42 @@ impl TurboQuantIndex {
             // planes layout never takes here, such as x86 without its
             // vector-major kernels.
             (true, false) => {
-                let packed = pack::planes_canonical_to_packed(&l.sign, &l.low, l.bit_width, nbg, l.n_vectors);
+                let packed = pack::planes_canonical_to_packed(
+                    &l.sign,
+                    &l.low,
+                    l.bit_width,
+                    nbg,
+                    l.n_vectors,
+                );
                 let seq = pack::repack_seq(&packed, l.n_vectors, l.bit_width, l.dim);
                 BlockedCache {
                     data: pack::seq_into_native(seq, l.bit_width, nbg),
                     low: Vec::new(),
                     n_blocks,
                     stats: OnceLock::new(),
-                    sample: OnceLock::new(), centre: OnceLock::new(),
+                    sample: OnceLock::new(),
+                    centre: OnceLock::new(),
                 }
             }
             (false, true) => {
-                let (data, low) = pack::planes_from_seq_owned(l.seq_blocked, l.bit_width, nbg, l.n_vectors);
-                BlockedCache { data, low, n_blocks, stats: OnceLock::new(), sample: OnceLock::new(), centre: OnceLock::new() }
+                let (data, low) =
+                    pack::planes_from_seq_owned(l.seq_blocked, l.bit_width, nbg, l.n_vectors);
+                BlockedCache {
+                    data,
+                    low,
+                    n_blocks,
+                    stats: OnceLock::new(),
+                    sample: OnceLock::new(),
+                    centre: OnceLock::new(),
+                }
             }
             (false, false) => BlockedCache {
                 data: pack::seq_into_native(l.seq_blocked, l.bit_width, nbg),
                 low: Vec::new(),
                 n_blocks,
                 stats: OnceLock::new(),
-                sample: OnceLock::new(), centre: OnceLock::new(),
+                sample: OnceLock::new(),
+                centre: OnceLock::new(),
             },
         };
         let (tqplus_shift, tqplus_scale) =
@@ -2303,8 +2382,6 @@ impl TurboQuantIndex {
             io_v7::write_snapshot(path.as_ref(), src, durability)
         })?
     }
-
-
 
     /// The v6 file payload: codes in the arch-neutral sequential blocked
     /// layout. Cheap when the SIMD-blocked cache is warm (a per-block
@@ -2465,7 +2542,6 @@ impl TurboQuantIndex {
         Err(io::legacy_format_error(path.as_ref()))
     }
 
-
     /// Normalize the decoded `(tqplus_shift, tqplus_scale)` every
     /// construction path must agree on.
     ///
@@ -2490,8 +2566,8 @@ impl TurboQuantIndex {
         tqplus_shift: Vec<f32>,
         tqplus_scale: Vec<f32>,
     ) -> (Vec<f32>, Vec<f32>) {
-        let declares_nothing = tqplus_shift.iter().all(|&x| x == 0.0)
-            && tqplus_scale.iter().all(|&x| x == 1.0);
+        let declares_nothing =
+            tqplus_shift.iter().all(|&x| x == 0.0) && tqplus_scale.iter().all(|&x| x == 1.0);
         if declares_nothing {
             return (Vec::new(), Vec::new());
         }
@@ -2625,7 +2701,10 @@ impl TurboQuantIndex {
                     return Err(FromPartsError::DimNotPositiveMultipleOf8(d));
                 }
                 if d > MAX_DIM {
-                    return Err(FromPartsError::DimTooLarge { dim: d, max: MAX_DIM });
+                    return Err(FromPartsError::DimTooLarge {
+                        dim: d,
+                        max: MAX_DIM,
+                    });
                 }
                 // Checked arithmetic, mirroring io::read_header_codes_scales:
                 // `n_vectors` is caller-controlled, so the product can
@@ -2692,35 +2771,26 @@ impl TurboQuantIndex {
         if let Some((i, &s)) = scales
             .iter()
             .enumerate()
-            .find(|(_, s)| {
-                !s.is_finite() || **s < 0.0 || **s > crate::io::MAX_VECTOR_SCALE
-            })
+            .find(|(_, s)| !s.is_finite() || **s < 0.0 || **s > crate::io::MAX_VECTOR_SCALE)
         {
             return Err(FromPartsError::InvalidScaleValue { slot: i, value: s });
         }
-        if let Some((i, &v)) = tqplus_shift
-            .iter()
-            .enumerate()
-            .find(|(_, v)| {
-                !v.is_finite() || v.abs() > crate::io::max_tqplus_shift(tqplus_shift.len())
-            })
-        {
+        if let Some((i, &v)) = tqplus_shift.iter().enumerate().find(|(_, v)| {
+            !v.is_finite() || v.abs() > crate::io::max_tqplus_shift(tqplus_shift.len())
+        }) {
             return Err(FromPartsError::InvalidTqplusShiftValue { coord: i, value: v });
         }
         if let Some((i, &v)) = tqplus_scale
             .iter()
             .enumerate()
-            .find(|(_, v)| {
-                !v.is_finite() || **v < crate::io::min_tqplus_scale(tqplus_scale.len())
-            })
+            .find(|(_, v)| !v.is_finite() || **v < crate::io::min_tqplus_scale(tqplus_scale.len()))
         {
             return Err(FromPartsError::InvalidTqplusScaleValue { coord: i, value: v });
         }
 
         // See `normalize_calibration`. Shared with the v6 load arms so
         // every construction path lands in the same calibration state.
-        let (tqplus_shift, tqplus_scale) =
-            Self::normalize_calibration(tqplus_shift, tqplus_scale);
+        let (tqplus_shift, tqplus_scale) = Self::normalize_calibration(tqplus_shift, tqplus_scale);
         Ok(Self {
             dim,
             bit_width,
@@ -2924,7 +2994,8 @@ impl TurboQuantIndex {
         // `self` and writes locals only, so it commits nothing on its
         // own; `n_vectors > 0` implies `self.dim` is already `Some(dim)`
         // (checked above), so the geometry below is the committed one.
-        let reencoded = (self.n_vectors > 0).then(|| self.reencode_stored_rows(dim, (&shift, &scale_tq)));
+        let reencoded =
+            (self.n_vectors > 0).then(|| self.reencode_stored_rows(dim, (&shift, &scale_tq)));
 
         // Commit — nothing below can fail.
         self.dim = Some(dim);
@@ -2988,8 +3059,14 @@ impl TurboQuantIndex {
         let bits = self.bit_width;
         let bytes_per_row = bits * (dim / 8);
         let packed = self.packed();
-        let boundaries = self.boundaries.get().expect("populated index has a codebook");
-        let centroids = self.centroids.get().expect("populated index has a codebook");
+        let boundaries = self
+            .boundaries
+            .get()
+            .expect("populated index has a codebook");
+        let centroids = self
+            .centroids
+            .get()
+            .expect("populated index has a codebook");
         // The committed pair the stored codes decode under; an
         // uncalibrated index is arithmetically the identity pair.
         let identity;
@@ -3228,14 +3305,30 @@ impl TurboQuantIndex {
                     // Captures are code-byte rows (they are serialized).
                     if let Some(out) = dst {
                         out.copy_from_slice(&pack::planes_read_row(
-                            &cache.data, &cache.low, self.bit_width, n_byte_groups, last,
+                            &cache.data,
+                            &cache.low,
+                            self.bit_width,
+                            n_byte_groups,
+                            last,
                         ));
                     }
                     pack::planes_move(
-                        &mut cache.data, &mut cache.low, self.bit_width, n_byte_groups, last, idx,
+                        &mut cache.data,
+                        &mut cache.low,
+                        self.bit_width,
+                        n_byte_groups,
+                        last,
+                        idx,
                     );
                 } else {
-                    pack::move_lane(&mut cache.data, self.bit_width, n_byte_groups, last, idx, dst);
+                    pack::move_lane(
+                        &mut cache.data,
+                        self.bit_width,
+                        n_byte_groups,
+                        last,
+                        idx,
+                        dst,
+                    );
                 }
             }
             if planes {
@@ -3493,22 +3586,18 @@ mod from_parts_tests {
         .unwrap_err();
         assert!(matches!(
             err,
-            FromPartsError::PackedCodesLengthMismatch { expected: 64, got: 32 }
+            FromPartsError::PackedCodesLengthMismatch {
+                expected: 64,
+                got: 32
+            }
         ));
     }
 
     #[test]
     fn from_parts_rejects_lazy_with_nonzero_n_vectors() {
-        let err = TurboQuantIndex::from_parts(
-            None,
-            4,
-            5,
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-        )
-        .unwrap_err();
+        let err =
+            TurboQuantIndex::from_parts(None, 4, 5, Vec::new(), Vec::new(), Vec::new(), Vec::new())
+                .unwrap_err();
         assert!(matches!(err, FromPartsError::LazyMustHaveZeroVectors(5)));
     }
 
@@ -3516,16 +3605,9 @@ mod from_parts_tests {
     fn from_parts_accepts_lazy_uncommitted() {
         // Lazy + everything empty + n_vectors=0 is the canonical lazy
         // state the constructor must accept.
-        let idx = TurboQuantIndex::from_parts(
-            None,
-            4,
-            0,
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-        )
-        .unwrap();
+        let idx =
+            TurboQuantIndex::from_parts(None, 4, 0, Vec::new(), Vec::new(), Vec::new(), Vec::new())
+                .unwrap();
         assert_eq!(idx.dim_opt(), None);
         assert_eq!(idx.len(), 0);
     }
@@ -3571,7 +3653,9 @@ mod x86_scalar_fallback_tests {
         for row in out.chunks_mut(dim) {
             let mut norm = 0.0f64;
             for x in row.iter_mut() {
-                s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 let v = ((s >> 33) as f64 / (1u64 << 31) as f64) - 1.0;
                 *x = v as f32;
                 norm += v * v;
@@ -3606,12 +3690,13 @@ mod x86_scalar_fallback_tests {
                 let mut scored: Vec<(f32, i64)> = (0..n)
                     .map(|i| {
                         let row = &data[i * dim..(i + 1) * dim];
-                        (qr.iter().zip(row).map(|(a, b)| a * b).sum::<f32>(), i as i64)
+                        (
+                            qr.iter().zip(row).map(|(a, b)| a * b).sum::<f32>(),
+                            i as i64,
+                        )
                     })
                     .collect();
-                scored.sort_by(|a, b| {
-                    b.0.partial_cmp(&a.0).unwrap().then_with(|| a.1.cmp(&b.1))
-                });
+                scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap().then_with(|| a.1.cmp(&b.1)));
                 scored[..k].iter().map(|p| p.1).collect()
             })
             .collect()
@@ -3619,7 +3704,9 @@ mod x86_scalar_fallback_tests {
 
     #[test]
     fn scalar_fallback_matches_simd_topk() {
-        let _alone = crate::search::SCALAR_FALLBACK_GATE.write().unwrap_or_else(|e| e.into_inner());
+        let _alone = crate::search::SCALAR_FALLBACK_GATE
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
         let dim = 64;
         let n = 600;
         let nq = 12;
@@ -3655,7 +3742,10 @@ mod x86_scalar_fallback_tests {
                 // neighbourhood, and it does not beat the kernel it replaces.
                 let exact = exact_topk(&data, &queries, n, dim, nq, k);
                 let hits = |sets: &[std::collections::BTreeSet<i64>]| -> usize {
-                    sets.iter().zip(exact.iter()).map(|(a, b)| a.intersection(b).count()).sum()
+                    sets.iter()
+                        .zip(exact.iter())
+                        .map(|(a, b)| a.intersection(b).count())
+                        .sum()
                 };
                 let (hs, hc) = (hits(&simd_sets), hits(&scalar_sets));
                 assert!(
@@ -3741,8 +3831,6 @@ mod v7_crash_tests {
         TurboQuantIndex::load(scratch).ok().map(|i| i.to_bytes())
     }
 
-
-
     /// A generation number is reused after a rollback: `load` falls back
     /// past a commit, the rejected header stays in its slot, and the
     /// recovered index's next sync writes that same generation into that
@@ -3775,7 +3863,11 @@ mod v7_crash_tests {
         let mut a = TurboQuantIndex::load(&path).unwrap();
         a.add(&rows(1, 72));
         let plan_a = a.plan_next_sync(0, None);
-        assert_eq!(plan_a.batches.len(), 1, "no stale header yet, so no repair batch");
+        assert_eq!(
+            plan_a.batches.len(),
+            1,
+            "no stale header yet, so no repair batch"
+        );
         let mut crashed = at_gen1.clone();
         let ops = &plan_a.batches[0].ops;
         let (hdr_off, hdr_bytes) = ops.last().expect("the header is the last op");
@@ -3830,9 +3922,8 @@ mod v7_crash_tests {
                         apply(&mut torn, *o, x);
                     }
                     apply(&mut torn, *off, &bytes[..cut]);
-                    let got = state_of(&scratch, &torn).unwrap_or_else(|| {
-                        panic!("batch {bi} op {oj} cut {cut}: unloadable")
-                    });
+                    let got = state_of(&scratch, &torn)
+                        .unwrap_or_else(|| panic!("batch {bi} op {oj} cut {cut}: unloadable"));
                     assert!(
                         got == state_a || got == state_b,
                         "batch {bi} op {oj} cut {cut}: resurrected an abandoned commit"
@@ -4059,7 +4150,11 @@ mod v7_crash_tests {
         // materializes it inside its single batch, then clears it.
         idx.add(&rows(1, 39));
         let plan = idx.plan_next_sync(0, None);
-        assert_eq!(plan.batches.len(), 1, "materialization folds into the batch");
+        assert_eq!(
+            plan.batches.len(),
+            1,
+            "materialization folds into the batch"
+        );
         assert!(
             plan.batches[0].ops.len() >= 2,
             "the materialized unit write precedes the header op"
@@ -4230,7 +4325,10 @@ mod v7_crash_blocked_tests {
 
         // And the completed sync round-trips.
         idx.sync(&path).unwrap();
-        assert_eq!(TurboQuantIndex::load(&path).unwrap().to_bytes(), idx.to_bytes());
+        assert_eq!(
+            TurboQuantIndex::load(&path).unwrap().to_bytes(),
+            idx.to_bytes()
+        );
     }
 }
 
@@ -4547,7 +4645,11 @@ mod v7_delta_tests {
         let err = a.sync(&path).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData, "{err}");
         let loaded = TurboQuantIndex::load(&path).unwrap();
-        assert_eq!(loaded.to_bytes(), b.to_bytes(), "B's file must be untouched");
+        assert_eq!(
+            loaded.to_bytes(),
+            b.to_bytes(),
+            "B's file must be untouched"
+        );
     }
 
     /// The corruption matrix: overwrite every early field and hundreds
@@ -4744,7 +4846,10 @@ mod v7_delta_tests {
         // And the rewritten file keeps syncing incrementally.
         idx.add(&rows(1, 53));
         idx.sync(&path).unwrap();
-        assert_eq!(TurboQuantIndex::load(&path).unwrap().to_bytes(), idx.to_bytes());
+        assert_eq!(
+            TurboQuantIndex::load(&path).unwrap().to_bytes(),
+            idx.to_bytes()
+        );
     }
 
     /// A failed sync must not wedge the binding: if the commit landed

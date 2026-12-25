@@ -488,7 +488,10 @@ impl IdMapIndex {
     /// validation does.
     pub fn batch_addable(&self, ids: &[u64]) -> bool {
         let mut seen: std::collections::HashSet<u64, IdBuildHasher> =
-            std::collections::HashSet::with_capacity_and_hasher(ids.len(), IdBuildHasher::default());
+            std::collections::HashSet::with_capacity_and_hasher(
+                ids.len(),
+                IdBuildHasher::default(),
+            );
         if self.id_to_slot.get().is_none() {
             let sorted = self.sorted_ids.lock().expect("sorted_ids lock poisoned");
             let added = self
@@ -877,7 +880,8 @@ impl IdMapIndex {
     /// name, so a synced-then-loaded index resolves every id exactly as
     /// the live one does.
     pub fn sync(&mut self, path: impl AsRef<Path>) -> std::io::Result<()> {
-        self.inner.sync_v7_impl(path.as_ref(), 1, Some(&self.slot_to_id))
+        self.inner
+            .sync_v7_impl(path.as_ref(), 1, Some(&self.slot_to_id))
     }
 
     /// Shared tail of the v7 load: adopt the id table out of the block
@@ -977,7 +981,8 @@ impl IdMapIndex {
     /// [`Self::to_bytes`] in the given container version (8, or 7 for a
     /// conversion down).
     pub(crate) fn image_in_version(&self, version: u8) -> std::io::Result<Vec<u8>> {
-        self.inner.image_in_version(1, Some(&self.slot_to_id), version)
+        self.inner
+            .image_in_version(1, Some(&self.slot_to_id), version)
     }
 
     /// Deserialize an index from any [`std::io::Read`] source of
@@ -1006,7 +1011,6 @@ impl IdMapIndex {
     pub fn from_bytes(bytes: &[u8]) -> std::io::Result<Self> {
         Self::load_from_reader(&mut &bytes[..])
     }
-
 }
 
 /// The property [`IdHasher`]'s finalizer exists for (#311), asserted
@@ -1115,7 +1119,10 @@ mod hasher_distribution {
             let ideal = n as f64 / f64::from(1u32 << bits);
             let limit = (ideal * 8.0).ceil() as usize + 8;
             let load = max_bucket_load(0..n as u64, bits);
-            assert!(load <= limit, "sequential ids cluster: {load} in one bucket");
+            assert!(
+                load <= limit,
+                "sequential ids cluster: {load} in one bucket"
+            );
         }
     }
 
@@ -1165,8 +1172,7 @@ mod hasher_distribution {
             .collect();
 
         let distinct_in: std::collections::HashSet<u64> = ids.iter().copied().collect();
-        let distinct_out: std::collections::HashSet<u64> =
-            ids.iter().map(|&id| hash(id)).collect();
+        let distinct_out: std::collections::HashSet<u64> = ids.iter().map(|&id| hash(id)).collect();
 
         assert_eq!(
             distinct_out.len(),
@@ -1374,7 +1380,13 @@ mod tests {
             let probes = TABLE_PROBES.with(|p| p.get());
             let after = ix.sorted_ids.lock().expect("lock").clone();
             let deferred = ix.deferred_added.lock().expect("lock").len();
-            (before, after, deferred, ix.id_to_slot.get().is_none(), probes)
+            (
+                before,
+                after,
+                deferred,
+                ix.id_to_slot.get().is_none(),
+                probes,
+            )
         }
 
         // Two sizes an order of magnitude apart: the work done per add is
@@ -1402,7 +1414,8 @@ mod tests {
                 "sanity: the load-time table holds every loaded id (n={n})"
             );
             assert_eq!(
-                after, before,
+                after,
+                before,
                 "the load-time sorted table was rewritten by a below-the-table add \
                  (n={n}): it went from {} to {} entries — the O(n) per-add merge is back",
                 before.len(),
@@ -1594,7 +1607,8 @@ mod v7_crash_id_tests {
 
         assert!(idx.remove(5)); // slot 0: hole in a committed unit
         assert!(idx.remove(36 * 31 + 5)); // a mid-file slot
-        idx.add_with_ids(&rows(2, 72), &[9_000_001, 9_000_002]).unwrap();
+        idx.add_with_ids(&rows(2, 72), &[9_000_001, 9_000_002])
+            .unwrap();
         let plan = idx.inner.plan_next_sync(1, Some(&idx.slot_to_id));
         // Two removals dirty committed units (ops in the header) and the
         // two added rows extend the tail — no new whole block, so the
@@ -1609,7 +1623,10 @@ mod v7_crash_id_tests {
             }
         }
         std::fs::write(&scratch, &done).unwrap();
-        assert_eq!(IdMapIndex::load(&scratch).unwrap().to_bytes(), idx.to_bytes());
+        assert_eq!(
+            IdMapIndex::load(&scratch).unwrap().to_bytes(),
+            idx.to_bytes()
+        );
 
         // Torn at every batch prefix and mid-op: exactly the previous
         // commit, ids and all.

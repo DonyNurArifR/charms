@@ -158,8 +158,17 @@ mod encode_pipeline {
         let mut packed = Vec::new();
         let mut scales = Vec::new();
         crate::encode::encode(
-            vectors, n, dim, rotation, boundaries, centroids, bit_width, existing,
-            &mut Vec::new(), &mut packed, &mut scales,
+            vectors,
+            n,
+            dim,
+            rotation,
+            boundaries,
+            centroids,
+            bit_width,
+            existing,
+            &mut Vec::new(),
+            &mut packed,
+            &mut scales,
         );
         let (shift, scale_tq) = match existing {
             Some((s, sc)) => (s.to_vec(), sc.to_vec()),
@@ -193,7 +202,14 @@ mod encode_pipeline {
         let vectors = make_vectors(n, dim, 0);
 
         let (packed, scales, _, _) = encode_owned(
-            &vectors, n, dim, &rotation, &boundaries, &centroids, 3, None
+            &vectors,
+            n,
+            dim,
+            &rotation,
+            &boundaries,
+            &centroids,
+            3,
+            None,
         );
 
         let bytes_per_row = 3 * (dim / 8);
@@ -211,7 +227,14 @@ mod encode_pipeline {
             let vectors = make_vectors(n, dim, 0);
 
             let (packed, scales, _, _) = encode_owned(
-                &vectors, n, dim, &rotation, &boundaries, &centroids, bit_width, None
+                &vectors,
+                n,
+                dim,
+                &rotation,
+                &boundaries,
+                &centroids,
+                bit_width,
+                None,
             );
 
             let bytes_per_row = bit_width * (dim / 8);
@@ -234,8 +257,16 @@ mod encode_pipeline {
         let (boundaries, centroids) = codebook(4, dim);
         let vectors = make_vectors(n, dim, 0);
 
-        let (_, scales, _, _) =
-            encode_owned(&vectors, n, dim, &rotation, &boundaries, &centroids, 4, None);
+        let (_, scales, _, _) = encode_owned(
+            &vectors,
+            n,
+            dim,
+            &rotation,
+            &boundaries,
+            &centroids,
+            4,
+            None,
+        );
 
         for i in 0..n {
             let row = &vectors[i * dim..(i + 1) * dim];
@@ -280,10 +311,26 @@ mod encode_pipeline {
         let (boundaries, centroids) = codebook(4, dim);
         let vectors = make_vectors(n, dim, 0);
 
-        let (p1, s1, _, _) =
-            encode_owned(&vectors, n, dim, &rotation, &boundaries, &centroids, 4, None);
-        let (p2, s2, _, _) =
-            encode_owned(&vectors, n, dim, &rotation, &boundaries, &centroids, 4, None);
+        let (p1, s1, _, _) = encode_owned(
+            &vectors,
+            n,
+            dim,
+            &rotation,
+            &boundaries,
+            &centroids,
+            4,
+            None,
+        );
+        let (p2, s2, _, _) = encode_owned(
+            &vectors,
+            n,
+            dim,
+            &rotation,
+            &boundaries,
+            &centroids,
+            4,
+            None,
+        );
 
         assert_eq!(p1, p2);
         assert_eq!(s1, s2);
@@ -455,7 +502,11 @@ mod distortion {
             }
         }
         let recall = hits as f64 / n as f64;
-        assert!(recall >= 0.99, "recall@1 = {:.3} below 0.99 threshold", recall);
+        assert!(
+            recall >= 0.99,
+            "recall@1 = {:.3} below 0.99 threshold",
+            recall
+        );
     }
 
     struct ScoreStats {
@@ -478,7 +529,10 @@ mod distortion {
 
         let mean = scores.iter().sum::<f64>() / n as f64;
         let variance = scores.iter().map(|s| (s - mean).powi(2)).sum::<f64>() / n as f64;
-        ScoreStats { mean, stddev: variance.sqrt() }
+        ScoreStats {
+            mean,
+            stddev: variance.sqrt(),
+        }
     }
 
     fn cross_score_stats(database: &[f32], queries: &[f32], dim: usize, bits: usize) -> ScoreStats {
@@ -496,7 +550,10 @@ mod distortion {
 
         let mean = scores.iter().sum::<f64>() / n_q as f64;
         let variance = scores.iter().map(|s| (s - mean).powi(2)).sum::<f64>() / n_q as f64;
-        ScoreStats { mean, stddev: variance.sqrt() }
+        ScoreStats {
+            mean,
+            stddev: variance.sqrt(),
+        }
     }
 
     fn unit_sphere_vectors(n: usize, dim: usize, seed: u64) -> Vec<f32> {
@@ -560,8 +617,17 @@ mod core_encode_hardening {
         let mut packed = Vec::new();
         let mut scales = Vec::new();
         crate::encode::encode(
-            vectors, n, dim, rotation, boundaries, centroids, bit_width, existing,
-            &mut Vec::new(), &mut packed, &mut scales,
+            vectors,
+            n,
+            dim,
+            rotation,
+            boundaries,
+            centroids,
+            bit_width,
+            existing,
+            &mut Vec::new(),
+            &mut packed,
+            &mut scales,
         );
         let (shift, scale_tq) = match existing {
             Some((s, sc)) => (s.to_vec(), sc.to_vec()),
@@ -640,14 +706,25 @@ mod core_encode_hardening {
         // Fit the frozen pair the way the index now does: explicitly,
         // from the cluster as the sample.
         let (shift, scale_tq) = crate::encode::fit_calibration(
-            &vectors, n, dim, &rotation, &centroids, &mut Vec::new(),
+            &vectors,
+            n,
+            dim,
+            &rotation,
+            &centroids,
+            &mut Vec::new(),
         );
 
         let mut ood = vec![0.0f32; dim];
         ood[0] = -1.0;
         let (_, scales, _, _) = encode_owned(
-            &ood, 1, dim, &rotation, &boundaries, &centroids, 4,
-            Some((&shift, &scale_tq))
+            &ood,
+            1,
+            dim,
+            &rotation,
+            &boundaries,
+            &centroids,
+            4,
+            Some((&shift, &scale_tq)),
         );
         assert!(
             scales[0].abs() < 10.0,
@@ -657,16 +734,28 @@ mod core_encode_hardening {
 
         let zero = vec![0.0f32; dim];
         let (_, zero_scales, _, _) = encode_owned(
-            &zero, 1, dim, &rotation, &boundaries, &centroids, 4,
-            Some((&shift, &scale_tq))
+            &zero,
+            1,
+            dim,
+            &rotation,
+            &boundaries,
+            &centroids,
+            4,
+            Some((&shift, &scale_tq)),
         );
         assert_eq!(zero_scales[0], 0.0, "zero vector must keep scale 0");
 
         let mut nan_vec = vec![0.5f32; dim];
         nan_vec[3] = f32::NAN;
         let (_, nan_scales, _, _) = encode_owned(
-            &nan_vec, 1, dim, &rotation, &boundaries, &centroids, 4,
-            Some((&shift, &scale_tq))
+            &nan_vec,
+            1,
+            dim,
+            &rotation,
+            &boundaries,
+            &centroids,
+            4,
+            Some((&shift, &scale_tq)),
         );
         assert_eq!(
             nan_scales[0], 0.0,
@@ -691,7 +780,12 @@ mod core_encode_hardening {
         let rotation = Rotation::new(dim);
         let (boundaries, centroids) = codebook(4, dim);
         let (shift, scale_tq) = crate::encode::fit_calibration(
-            &cluster, n, dim, &rotation, &centroids, &mut Vec::new(),
+            &cluster,
+            n,
+            dim,
+            &rotation,
+            &centroids,
+            &mut Vec::new(),
         );
         let steps = 720;
         let mut sweep = vec![0.0f32; steps * dim];
@@ -701,8 +795,14 @@ mod core_encode_hardening {
             row[1] = theta.sin();
         }
         let (_, sweep_scales, _, _) = encode_owned(
-            &sweep, steps, dim, &rotation, &boundaries, &centroids, 4,
-            Some((&shift, &scale_tq))
+            &sweep,
+            steps,
+            dim,
+            &rotation,
+            &boundaries,
+            &centroids,
+            4,
+            Some((&shift, &scale_tq)),
         );
         for (t, &s) in sweep_scales.iter().enumerate() {
             assert!(
@@ -755,7 +855,14 @@ mod core_encode_hardening {
         let (boundaries, centroids) = codebook(2, dim);
         let vectors = vec![0.25f32; n * dim];
         let _ = encode_owned(
-            &vectors, n, dim, &rotation, &boundaries, &centroids, 2, None
+            &vectors,
+            n,
+            dim,
+            &rotation,
+            &boundaries,
+            &centroids,
+            2,
+            None,
         );
     }
 
@@ -807,7 +914,9 @@ mod query_lut_quantization {
         let mut s = seed;
         (0..dim)
             .map(|_| {
-                s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 (((s >> 33) as f32 / (1u32 << 31) as f32) - 1.0) * scale
             })
             .collect()
@@ -862,7 +971,10 @@ mod query_lut_quantization {
                 let c = f32::powi(2.0, e);
                 let row: Vec<f32> = base_row.iter().map(|v| v * c).collect();
                 let lut = build_query_neon_lut_from_slice(&row, &centroids, bits, dim);
-                assert_eq!(lut.uint8_luts, base.uint8_luts, "LUT bytes changed at 2^{e}");
+                assert_eq!(
+                    lut.uint8_luts, base.uint8_luts,
+                    "LUT bytes changed at 2^{e}"
+                );
                 assert_eq!(lut.scale, base.scale * c, "scale not proportional at 2^{e}");
                 assert_eq!(lut.bias, base.bias * c, "bias not proportional at 2^{e}");
             }
@@ -881,7 +993,6 @@ mod query_lut_quantization {
         assert!(lut.scale.is_finite() && lut.scale > 0.0);
         assert!(lut.bias.is_finite());
     }
-
 }
 
 /// #307(2): the NEON partial-block tail clamp at `search.rs:171`.
@@ -906,8 +1017,12 @@ mod neon_tail_clamp {
         let n_vectors = 20;
         assert!(n_vectors % BLOCK != 0, "test needs a partial final block");
 
-        let codes: Vec<u8> = (0..n_byte_groups * BLOCK).map(|i| (i * 37 % 256) as u8).collect();
-        let luts: Vec<u8> = (0..n_byte_groups * 32).map(|i| (i * 13 % 128) as u8).collect();
+        let codes: Vec<u8> = (0..n_byte_groups * BLOCK)
+            .map(|i| (i * 37 % 256) as u8)
+            .collect();
+        let luts: Vec<u8> = (0..n_byte_groups * 32)
+            .map(|i| (i * 13 % 128) as u8)
+            .collect();
         let vec_scales: Vec<f32> = (0..n_vectors).map(|i| 1.0 + i as f32 * 0.01).collect();
 
         let mut out = [0.0f32; BLOCK];
@@ -928,7 +1043,10 @@ mod neon_tail_clamp {
 
         for (lane, &v) in out.iter().enumerate() {
             if lane < n_vectors {
-                assert!(v.is_finite(), "lane {lane} should hold a real score, got {v}");
+                assert!(
+                    v.is_finite(),
+                    "lane {lane} should hold a real score, got {v}"
+                );
             } else {
                 assert_eq!(
                     v,
@@ -939,7 +1057,6 @@ mod neon_tail_clamp {
         }
     }
 }
-
 
 /// The test-only encode panic switch must be scoped to the calling
 /// thread (#373): `cargo test` runs a binary's tests in parallel
@@ -1097,7 +1214,11 @@ mod settled_append_unwind {
             "the packed buffer kept the failed batch's rows",
         );
         assert_eq!(idx.len(), 1200);
-        assert_eq!(idx.to_bytes(), before, "a caught partial append changed the index");
+        assert_eq!(
+            idx.to_bytes(),
+            before,
+            "a caught partial append changed the index"
+        );
 
         // The next append lands where the failed one would have, and the
         // buffers stay in step with the row count.
@@ -1128,8 +1249,14 @@ mod settled_append_unwind {
         // A v6 load seeds the blocked cache from the file and leaves the
         // packed rows unmaterialized — the window `lazy_append` names.
         let mut idx = TurboQuantIndex::from_bytes(&bytes).unwrap();
-        assert!(idx.packed_codes.get().is_none(), "v6 load should not materialize packed");
-        assert!(idx.blocked.get().is_some(), "v6 load should seed the blocked cache");
+        assert!(
+            idx.packed_codes.get().is_none(),
+            "v6 load should not materialize packed"
+        );
+        assert!(
+            idx.blocked.get().is_some(),
+            "v6 load should seed the blocked cache"
+        );
         let before = idx.to_bytes();
 
         TurboQuantIndex::force_encode_panic_after_append(true);
@@ -1143,9 +1270,17 @@ mod settled_append_unwind {
             "the guard published the lazy temp — packed rows are now the new batch's only",
         );
         assert_eq!(idx.len(), 1200);
-        assert_eq!(idx.to_bytes(), before, "a caught lazy append changed the index");
+        assert_eq!(
+            idx.to_bytes(),
+            before,
+            "a caught lazy append changed the index"
+        );
         let probe = &rows(1200, dim, 1)[7 * dim..8 * dim];
-        assert_eq!(idx.search(probe, 5).indices[0], 7, "self-recall broken after a caught panic");
+        assert_eq!(
+            idx.search(probe, 5).indices[0],
+            7,
+            "self-recall broken after a caught panic"
+        );
 
         // And the retry still appends correctly through the lazy path.
         let mut idx = TurboQuantIndex::from_bytes(&bytes).unwrap();
@@ -1199,17 +1334,27 @@ mod state_before_fallible_work {
         idx.add_with_ids_2d(&rows(1200, dim, 1), dim, &ids).unwrap();
 
         TurboQuantIndex::force_swap_remove_panic(true);
-        let failed =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| idx.remove(7)));
-        assert!(failed.is_err(), "the forced swap_remove panic should have propagated");
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| idx.remove(7)));
+        assert!(
+            failed.is_err(),
+            "the forced swap_remove panic should have propagated"
+        );
 
         // `IdMapIndex::len()` is `slot_to_id.len()`, so it pins the table
         // length only. The stored row count is a separate fact: assert it
         // through the effective k a search clamps to, which comes from
         // the inner index's length.
-        assert_eq!(idx.len(), 1200, "a caught panic changed the id table length");
+        assert_eq!(
+            idx.len(),
+            1200,
+            "a caught panic changed the id table length"
+        );
         let (_, all) = idx.search(&rows(1, dim, 3), 5000);
-        assert_eq!(all.len(), 1200, "a caught panic changed the stored row count");
+        assert_eq!(
+            all.len(),
+            1200,
+            "a caught panic changed the stored row count"
+        );
         assert!(
             idx.contains(7),
             "a caught panic dropped the id from the map while its vector is still stored",
@@ -1218,15 +1363,25 @@ mod state_before_fallible_work {
         // the inner index, so every later remove computes `last` off the
         // wrong length. An allowlist search over every id is the cheapest
         // observable proof both tables still agree with `inner`.
-        let (_, got) = idx.search_with_allowlist(&rows(1, dim, 3), 1200, Some(&ids)).unwrap();
-        assert_eq!(got.len(), 1200, "the allowlist lost an id after a caught panic");
+        let (_, got) = idx
+            .search_with_allowlist(&rows(1, dim, 3), 1200, Some(&ids))
+            .unwrap();
+        assert_eq!(
+            got.len(),
+            1200,
+            "the allowlist lost an id after a caught panic"
+        );
 
         // And a retry removes exactly the one vector, no more.
         assert!(idx.remove(7));
         assert_eq!(idx.len(), 1199);
         assert!(!idx.contains(7));
         let probe = &rows(1200, dim, 1)[9 * dim..10 * dim];
-        assert_eq!(idx.search(probe, 5).1[0], 9, "self-recall broken after the retry");
+        assert_eq!(
+            idx.search(probe, 5).1[0],
+            9,
+            "self-recall broken after the retry"
+        );
     }
 
     /// A panic in the first add of a lazy index must leave it lazy: the
@@ -1242,7 +1397,10 @@ mod state_before_fallible_work {
         let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             idx.add_2d(&rows(10, 64, 1), 64)
         }));
-        assert!(failed.is_err(), "the forced encode panic should have propagated");
+        assert!(
+            failed.is_err(),
+            "the forced encode panic should have propagated"
+        );
 
         assert_eq!(idx.len(), 0, "a caught panic left rows behind");
         assert_eq!(
@@ -1252,7 +1410,8 @@ mod state_before_fallible_work {
         );
 
         // The user-visible consequence: retrying at a different dim.
-        idx.add_2d(&rows(10, 128, 2), 128).expect("a lazy index should still accept a new dim");
+        idx.add_2d(&rows(10, 128, 2), 128)
+            .expect("a lazy index should still accept a new dim");
         assert_eq!(idx.dim_opt(), Some(128));
         assert_eq!(idx.len(), 10);
         // Rolling back the dim alone is not enough, and the `add_2d`
@@ -1264,12 +1423,19 @@ mod state_before_fallible_work {
         // `centroids` pair for the old dim is length-compatible, so it
         // would be accepted and mis-quantize every row rather than panic.
         let probe = &rows(10, 128, 2)[3 * 128..4 * 128];
-        assert_eq!(idx.search(probe, 3).indices[0], 3, "self-recall broken at the new dim");
+        assert_eq!(
+            idx.search(probe, 3).indices[0],
+            3,
+            "self-recall broken at the new dim"
+        );
 
         // The committed dim is now real: a mismatched add is rejected.
         assert!(matches!(
             idx.add_2d(&rows(1, 64, 3), 64),
-            Err(AddError::DimMismatch { existing: 128, got: 64 })
+            Err(AddError::DimMismatch {
+                existing: 128,
+                got: 64
+            })
         ));
     }
 }
@@ -1317,9 +1483,16 @@ mod eager_add_unwind {
         let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             idx.add_2d(&rows(100, dim, 2), dim)
         }));
-        assert!(failed.is_err(), "the forced repack panic should have propagated");
+        assert!(
+            failed.is_err(),
+            "the forced repack panic should have propagated"
+        );
 
-        assert_eq!(idx.len(), before_len, "a caught repack panic changed the row count");
+        assert_eq!(
+            idx.len(),
+            before_len,
+            "a caught repack panic changed the row count"
+        );
         assert_eq!(
             idx.to_bytes(),
             before_bytes,

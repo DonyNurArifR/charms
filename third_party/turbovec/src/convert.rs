@@ -215,7 +215,9 @@ fn rd_u64(b: &[u8], at: usize) -> io::Result<u64> {
 }
 
 fn rd_f32s(b: &[u8], at: usize, n: usize) -> io::Result<Vec<f32>> {
-    let end = at.checked_add(n * 4).ok_or_else(|| bad("length overflow"))?;
+    let end = at
+        .checked_add(n * 4)
+        .ok_or_else(|| bad("length overflow"))?;
     let s = b.get(at..end).ok_or_else(|| bad("truncated file"))?;
     Ok(s.chunks_exact(4)
         .map(|c| f32::from_le_bytes(c.try_into().expect("4 bytes")))
@@ -272,10 +274,8 @@ fn read_legacy(bytes: &[u8], version: Version, kind: Kind) -> io::Result<Image> 
         .ok_or_else(|| bad("truncated header"))?;
     let bit_width = hdr[0] as usize;
     let dim = u32::from_le_bytes(hdr[1..5].try_into().expect("4 bytes")) as usize;
-    let n_vectors = usize::try_from(u64::from_le_bytes(
-        hdr[5..13].try_into().expect("8 bytes"),
-    ))
-    .map_err(|_| bad("n_vectors does not fit this platform's usize"))?;
+    let n_vectors = usize::try_from(u64::from_le_bytes(hdr[5..13].try_into().expect("8 bytes")))
+        .map_err(|_| bad("n_vectors does not fit this platform's usize"))?;
     at += V5_HEADER;
 
     if !(2..=4).contains(&bit_width) {
@@ -311,7 +311,9 @@ fn read_legacy(bytes: &[u8], version: Version, kind: Kind) -> io::Result<Image> 
     let packed_codes = match version {
         Version::V5 => {
             let n = packed_row * n_vectors;
-            let s = bytes.get(at..at + n).ok_or_else(|| bad("truncated codes"))?;
+            let s = bytes
+                .get(at..at + n)
+                .ok_or_else(|| bad("truncated codes"))?;
             at += n;
             s.to_vec()
         }
@@ -512,8 +514,7 @@ fn write_legacy(image: &Image, version: Version) -> io::Result<Vec<u8>> {
                 image.bit_width,
                 image.dim,
             );
-            let (_, nbg, _) =
-                pack::blocked_geometry(image.n_vectors, image.bit_width, image.dim);
+            let (_, nbg, _) = pack::blocked_geometry(image.n_vectors, image.bit_width, image.dim);
             let seq = pack::native_to_seq(&blocked, image.bit_width, nbg);
             debug_assert_eq!(seq.len(), blocked_len);
             out.extend_from_slice(&seq);

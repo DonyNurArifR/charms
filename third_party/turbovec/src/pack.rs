@@ -24,19 +24,26 @@ macro_rules! pack_blocked_native {
         // fail loudly: an index built by adding vectors would simply be
         // scored against a layout it is not in.
         if vm8_for($bits, $n_byte_groups) {
-            let mut b = pack_blocked_sequential(
-                $n, $n_blocks, $n_byte_groups, $blocked_size, $codes_flat);
+            let mut b =
+                pack_blocked_sequential($n, $n_blocks, $n_byte_groups, $blocked_size, $codes_flat);
             vector_major8_chunk(&mut b);
             b
         } else if vector_major_for($bits, $n_byte_groups) {
-            let mut b = pack_blocked_sequential(
-                $n, $n_blocks, $n_byte_groups, $blocked_size, $codes_flat);
+            let mut b =
+                pack_blocked_sequential($n, $n_blocks, $n_byte_groups, $blocked_size, $codes_flat);
             vector_major_chunk(&mut b);
             b
         } else {
             #[cfg(target_arch = "x86_64")]
             {
-                pack_blocked($n, $n_blocks, $n_byte_groups, $blocked_size, $codes_flat, &PERM0)
+                pack_blocked(
+                    $n,
+                    $n_blocks,
+                    $n_byte_groups,
+                    $blocked_size,
+                    $codes_flat,
+                    &PERM0,
+                )
             }
             #[cfg(not(target_arch = "x86_64"))]
             {
@@ -45,7 +52,6 @@ macro_rules! pack_blocked_native {
         }
     }};
 }
-
 
 /// Repack bit-plane codes into SIMD-blocked layout.
 /// Returns (blocked_codes, n_blocks).
@@ -68,8 +74,14 @@ pub(crate) fn repack(
     let codes_flat = extract_codes_flat(packed_codes, n_vectors, bits, dim);
 
     // Step 2: Pack into platform-specific layout
-    let blocked =
-        pack_blocked_native!(n_vectors, n_blocks, bits, n_byte_groups, blocked_size, &codes_flat);
+    let blocked = pack_blocked_native!(
+        n_vectors,
+        n_blocks,
+        bits,
+        n_byte_groups,
+        blocked_size,
+        &codes_flat
+    );
     (blocked, n_blocks)
 }
 
@@ -91,8 +103,16 @@ fn pack_blocked(
             for j in 0..16 {
                 let va = base_vec + perm0[j];
                 let vb = base_vec + perm0[j] + 16;
-                let ba = if va < n { codes_flat[va * n_byte_groups + g] } else { 0 };
-                let bb = if vb < n { codes_flat[vb * n_byte_groups + g] } else { 0 };
+                let ba = if va < n {
+                    codes_flat[va * n_byte_groups + g]
+                } else {
+                    0
+                };
+                let bb = if vb < n {
+                    codes_flat[vb * n_byte_groups + g]
+                } else {
+                    0
+                };
                 blocked[out_offset + j] = (ba >> 4) | ((bb >> 4) << 4);
                 blocked[out_offset + 16 + j] = (ba & 0x0F) | ((bb & 0x0F) << 4);
             }
@@ -105,8 +125,7 @@ fn pack_blocked(
 /// `INV_PERM0[lane] == j` such that `perm0[j] == lane`, for `lane` in 0..16.
 // Used by the x86 scalar fallback and by the round-trip test on every arch.
 #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
-pub(crate) const INV_PERM0: [usize; 16] =
-    [0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15];
+pub(crate) const INV_PERM0: [usize; 16] = [0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15];
 
 /// Reconstruct the *sequential* code byte for vector `lane` (0..32) of a
 /// block group from the x86 `perm0`-interleaved hi/lo-nibble layout that the
@@ -201,7 +220,6 @@ pub(crate) fn move_lane(
     }
 }
 
-
 /// Append `n_new` vectors' packed bit-plane rows to the native blocked
 /// layout as direct lane writes, growing the buffer to the new geometry
 /// (fresh bytes zeroed, so padding lanes match a from-scratch repack).
@@ -262,7 +280,11 @@ pub(crate) fn blocked_geometry(n_vectors: usize, bits: usize, dim: usize) -> (us
     let codes_per_byte = 8 / bits;
     let n_byte_groups = dim / codes_per_byte;
     let n_blocks = (n_vectors + BLOCK - 1) / BLOCK;
-    (n_blocks, n_byte_groups, size_mul(size_mul(n_blocks, n_byte_groups), BLOCK))
+    (
+        n_blocks,
+        n_byte_groups,
+        size_mul(size_mul(n_blocks, n_byte_groups), BLOCK),
+    )
 }
 
 /// Per-plane-byte extraction table: `lut[p][b]` scatters the 8 bits of
@@ -372,10 +394,21 @@ pub(crate) fn pack_blocked_sequential(
 /// Packed bit-plane rows → sequential blocked layout (the v6 file
 /// payload). Arch-independent and deterministic: identical bytes on every
 /// platform for the same packed codes.
-pub(crate) fn repack_seq(packed_codes: &[u8], n_vectors: usize, bits: usize, dim: usize) -> Vec<u8> {
+pub(crate) fn repack_seq(
+    packed_codes: &[u8],
+    n_vectors: usize,
+    bits: usize,
+    dim: usize,
+) -> Vec<u8> {
     let (n_blocks, n_byte_groups, blocked_size) = blocked_geometry(n_vectors, bits, dim);
     let codes_flat = extract_codes_flat(packed_codes, n_vectors, bits, dim);
-    pack_blocked_sequential(n_vectors, n_blocks, n_byte_groups, blocked_size, &codes_flat)
+    pack_blocked_sequential(
+        n_vectors,
+        n_blocks,
+        n_byte_groups,
+        blocked_size,
+        &codes_flat,
+    )
 }
 
 /// Sequential blocked layout → packed bit-plane rows — the exact inverse
@@ -396,7 +429,15 @@ pub(crate) fn seq_to_packed(seq: &[u8], n_vectors: usize, bits: usize, dim: usiz
     let lut = build_unpack_lut(bits);
     let unpack_rows = |first_vec: usize, rows: &mut [u8]| {
         for (r, row) in rows.chunks_exact_mut(bytes_per_row).enumerate() {
-            unpack_row(seq, first_vec + r, row, bits, n_byte_groups, bytes_per_plane, &lut);
+            unpack_row(
+                seq,
+                first_vec + r,
+                row,
+                bits,
+                n_byte_groups,
+                bytes_per_plane,
+                &lut,
+            );
         }
     };
     if packed.len() >= PAR_THRESHOLD {
@@ -540,7 +581,14 @@ pub(crate) fn repack_block_range(
     let codes_flat = extract_codes_flat(sub_packed, n_range, bits, dim);
     let range_blocks = block_end - block_start;
     let blocked_size = range_blocks * n_byte_groups * BLOCK;
-    pack_blocked_native!(n_range, range_blocks, bits, n_byte_groups, blocked_size, &codes_flat)
+    pack_blocked_native!(
+        n_range,
+        range_blocks,
+        bits,
+        n_byte_groups,
+        blocked_size,
+        &codes_flat
+    )
 }
 
 /// Byte `group` of lane `lane` in the sequential-blocked block starting
@@ -634,7 +682,10 @@ unsafe fn interleave_chunk_ssse3(buf: &mut [u8]) {
         let p = buf.as_mut_ptr().add(i * BLOCK);
         // ~4 KB ahead: the measured sweet spot (hypothesis log H16).
         if (i + 128) * BLOCK < buf.len() {
-            _mm_prefetch(buf.as_ptr().add((i + 128) * BLOCK) as *const i8, _MM_HINT_T0);
+            _mm_prefetch(
+                buf.as_ptr().add((i + 128) * BLOCK) as *const i8,
+                _MM_HINT_T0,
+            );
         }
         let lo16 = _mm_loadu_si128(p as *const __m128i);
         let hi16 = _mm_loadu_si128(p.add(16) as *const __m128i);
@@ -677,7 +728,10 @@ unsafe fn interleave_chunk_avx2(buf: &mut [u8]) {
         let p = buf.as_mut_ptr().add(i * 2 * BLOCK);
         // ~4 KB ahead, the same distance the SSSE3 kernel settled on.
         if (i * 2 + 128) * BLOCK < buf.len() {
-            _mm_prefetch(buf.as_ptr().add((i * 2 + 128) * BLOCK) as *const i8, _MM_HINT_T0);
+            _mm_prefetch(
+                buf.as_ptr().add((i * 2 + 128) * BLOCK) as *const i8,
+                _MM_HINT_T0,
+            );
         }
         let v0 = _mm256_loadu_si256(p as *const __m256i);
         let v1 = _mm256_loadu_si256(p.add(BLOCK) as *const __m256i);
@@ -687,12 +741,12 @@ unsafe fn interleave_chunk_avx2(buf: &mut [u8]) {
         let a_hi = _mm256_and_si256(_mm256_srli_epi16(a, 4), lo_mask);
         let out_hi = _mm256_or_si256(a_hi, _mm256_and_si256(b, hi_mask));
         let b_lo4 = _mm256_and_si256(b, lo_mask);
-        let out_lo = _mm256_or_si256(
-            _mm256_and_si256(a, lo_mask),
-            _mm256_slli_epi16(b_lo4, 4),
-        );
+        let out_lo = _mm256_or_si256(_mm256_and_si256(a, lo_mask), _mm256_slli_epi16(b_lo4, 4));
         // Back to block order: [b0.out_hi | b0.out_lo], [b1.out_hi | b1.out_lo].
-        _mm256_storeu_si256(p as *mut __m256i, _mm256_permute2x128_si256(out_hi, out_lo, 0x20));
+        _mm256_storeu_si256(
+            p as *mut __m256i,
+            _mm256_permute2x128_si256(out_hi, out_lo, 0x20),
+        );
         _mm256_storeu_si256(
             p.add(BLOCK) as *mut __m256i,
             _mm256_permute2x128_si256(out_hi, out_lo, 0x31),
@@ -732,7 +786,6 @@ fn deinterleave_chunk_x86(blocked: &[u8], out: &mut [u8]) {
     }
 }
 
-
 /// SAFETY: caller must ensure SSSE3 is available. Inverse of
 /// [`interleave_chunk_ssse3`]: `ba = ((hi&0x0F)<<4) | (lo&0x0F)`,
 /// `bb = (hi&0xF0) | (lo>>4)`, scattered back through `INV_PERM0`.
@@ -749,7 +802,10 @@ unsafe fn deinterleave_chunk_ssse3(blocked: &[u8], out: &mut [u8]) {
     for i in 0..n {
         let b = blocked.as_ptr().add(i * BLOCK);
         if (i + 128) * BLOCK < blocked.len() {
-            _mm_prefetch(blocked.as_ptr().add((i + 128) * BLOCK) as *const i8, _MM_HINT_T0);
+            _mm_prefetch(
+                blocked.as_ptr().add((i + 128) * BLOCK) as *const i8,
+                _MM_HINT_T0,
+            );
         }
         let o = out.as_mut_ptr().add(i * BLOCK);
         let hi_plane = _mm_loadu_si128(b as *const __m128i);
@@ -867,7 +923,9 @@ mod tests {
     fn vm8_transform_matches_its_byte_index_map() {
         use super::{vector_major8_chunk, vm8_byte_index, VM8_UNIT};
         let n_byte_groups = 16usize; // two vm8 units of one block
-        let seq: Vec<u8> = (0..n_byte_groups * BLOCK).map(|i| (i % 251) as u8).collect();
+        let seq: Vec<u8> = (0..n_byte_groups * BLOCK)
+            .map(|i| (i % 251) as u8)
+            .collect();
         let mut vm = seq.clone();
         vector_major8_chunk(&mut vm);
         assert_ne!(vm, seq, "fixture must actually be transformed");
@@ -914,9 +972,13 @@ mod tests {
     /// classic layout and this map check fails.
     #[test]
     fn native_transform_lands_bytes_where_the_selected_predicate_says() {
-        use super::{apply_native_transform, vector_major_for, vm8_for, vm8_byte_index, vm_byte_index};
+        use super::{
+            apply_native_transform, vector_major_for, vm8_byte_index, vm8_for, vm_byte_index,
+        };
         let (bits, n_byte_groups) = (4usize, 16usize);
-        let seq: Vec<u8> = (0..n_byte_groups * BLOCK).map(|i| (i % 249) as u8).collect();
+        let seq: Vec<u8> = (0..n_byte_groups * BLOCK)
+            .map(|i| (i % 249) as u8)
+            .collect();
         let mut native = seq.clone();
         apply_native_transform(&mut native, bits, n_byte_groups);
         if vm8_for(bits, n_byte_groups) {
@@ -1040,7 +1102,12 @@ mod tests {
     /// exactly what the in-memory first-search rebuild would have built.
     #[test]
     fn seq_to_native_matches_repack() {
-        for (n, bits, dim) in [(7usize, 4usize, 64usize), (100, 4, 96), (33, 2, 128), (1000, 4, 64)] {
+        for (n, bits, dim) in [
+            (7usize, 4usize, 64usize),
+            (100, 4, 96),
+            (33, 2, 128),
+            (1000, 4, 64),
+        ] {
             let packed = pseudo_random_packed(n, bits, dim);
             let (native, _) = super::repack(&packed, n, bits, dim);
             let seq = super::repack_seq(&packed, n, bits, dim);
@@ -1060,7 +1127,10 @@ mod tests {
 
     #[test]
     fn pseudo_random_helper_is_deterministic() {
-        assert_eq!(pseudo_random_packed(3, 4, 64), pseudo_random_packed(3, 4, 64));
+        assert_eq!(
+            pseudo_random_packed(3, 4, 64),
+            pseudo_random_packed(3, 4, 64)
+        );
     }
 }
 
@@ -1621,7 +1691,8 @@ const fn build_spread() -> [u8; 16] {
     let mut t = [0u8; 16];
     let mut n = 0usize;
     while n < 16 {
-        t[n] = ((((n >> 3) & 1) << 6) | (((n >> 2) & 1) << 4) | (((n >> 1) & 1) << 2) | (n & 1)) as u8;
+        t[n] =
+            ((((n >> 3) & 1) << 6) | (((n >> 2) & 1) << 4) | (((n >> 1) & 1) << 2) | (n & 1)) as u8;
         n += 1;
     }
     t
@@ -1662,7 +1733,11 @@ pub(crate) fn planes_to_code_bytes(sign: u8, low: u8) -> (u8, u8) {
 /// (`n x n_byte_groups / 2` each).
 fn planes_split_rows(codes_flat: &[u8], n_byte_groups: usize) -> (Vec<u8>, Vec<u8>) {
     let nsg = n_byte_groups / 2;
-    let n = if n_byte_groups == 0 { 0 } else { codes_flat.len() / n_byte_groups };
+    let n = if n_byte_groups == 0 {
+        0
+    } else {
+        codes_flat.len() / n_byte_groups
+    };
     let mut sign = vec![0u8; n * nsg];
     let mut low = vec![0u8; n * nsg];
     for ((row, s), l) in codes_flat
@@ -1695,7 +1770,13 @@ fn planes_rows_from_packed(packed: &[u8], n: usize, bits: usize, dim: usize) -> 
 }
 
 /// Vector `v`'s packed bit-plane row from the two regions.
-pub(crate) fn planes_packed_row(sign: &[u8], low: &[u8], bits: usize, nsg: usize, v: usize) -> Vec<u8> {
+pub(crate) fn planes_packed_row(
+    sign: &[u8],
+    low: &[u8],
+    bits: usize,
+    nsg: usize,
+    v: usize,
+) -> Vec<u8> {
     let low_row = (bits - 1) * nsg;
     let mut row = Vec::with_capacity(bits * nsg);
     row.extend_from_slice(&low[v * low_row..(v + 1) * low_row]);
@@ -1710,7 +1791,8 @@ fn planes_to_packed(sign: &[u8], low: &[u8], bits: usize, nsg: usize, n_vectors:
     use rayon::prelude::*;
     let row = bits * nsg;
     let mut out = vec![0u8; n_vectors * row];
-    let one = |(v, r): (usize, &mut [u8])| r.copy_from_slice(&planes_packed_row(sign, low, bits, nsg, v));
+    let one =
+        |(v, r): (usize, &mut [u8])| r.copy_from_slice(&planes_packed_row(sign, low, bits, nsg, v));
     if out.len() >= 4 * 1024 * 1024 {
         out.par_chunks_mut(row.max(1)).enumerate().for_each(one);
     } else {
@@ -1740,14 +1822,28 @@ pub(crate) fn planes_repack(
         let n_blocks = n_vectors.div_ceil(BLOCK);
         let nsg = dim / 8;
         let (sign_rows, low) = planes_rows_from_packed(packed_codes, n_vectors, bits, dim);
-        let sign = pack_blocked_native!(n_vectors, n_blocks, 2, nsg, n_blocks * nsg * BLOCK, &sign_rows);
+        let sign = pack_blocked_native!(
+            n_vectors,
+            n_blocks,
+            2,
+            nsg,
+            n_blocks * nsg * BLOCK,
+            &sign_rows
+        );
         return (sign, low, n_blocks);
     }
     let (n_blocks, n_byte_groups, _) = blocked_geometry(n_vectors, 2, dim);
     let nsg = n_byte_groups / 2;
     let codes_flat = extract_codes_flat(packed_codes, n_vectors, 2, dim);
     let (sign_rows, low) = planes_split_rows(&codes_flat, n_byte_groups);
-    let sign = pack_blocked_native!(n_vectors, n_blocks, 2, nsg, n_blocks * nsg * BLOCK, &sign_rows);
+    let sign = pack_blocked_native!(
+        n_vectors,
+        n_blocks,
+        2,
+        nsg,
+        n_blocks * nsg * BLOCK,
+        &sign_rows
+    );
     (sign, low, n_blocks)
 }
 
@@ -1772,14 +1868,27 @@ pub(crate) fn planes_repack_block_range(
     if bits != 2 {
         let range_blocks = block_end - block_start;
         let (sign_rows, low) = planes_rows_from_packed(sub_packed, n_range, bits, dim);
-        let sign =
-            pack_blocked_native!(n_range, range_blocks, 2, nsg, range_blocks * nsg * BLOCK, &sign_rows);
+        let sign = pack_blocked_native!(
+            n_range,
+            range_blocks,
+            2,
+            nsg,
+            range_blocks * nsg * BLOCK,
+            &sign_rows
+        );
         return (sign, low);
     }
     let codes_flat = extract_codes_flat(sub_packed, n_range, 2, dim);
     let (sign_rows, low) = planes_split_rows(&codes_flat, n_byte_groups);
     let range_blocks = block_end - block_start;
-    let sign = pack_blocked_native!(n_range, range_blocks, 2, nsg, range_blocks * nsg * BLOCK, &sign_rows);
+    let sign = pack_blocked_native!(
+        n_range,
+        range_blocks,
+        2,
+        nsg,
+        range_blocks * nsg * BLOCK,
+        &sign_rows
+    );
     (sign, low)
 }
 
@@ -1818,19 +1927,28 @@ pub(crate) fn planes_append_lanes(
 }
 
 /// One vector's code-byte row from the two regions.
-pub(crate) fn planes_read_row(sign: &[u8], low: &[u8], bits: usize, n_byte_groups: usize, v: usize) -> Vec<u8> {
+pub(crate) fn planes_read_row(
+    sign: &[u8],
+    low: &[u8],
+    bits: usize,
+    n_byte_groups: usize,
+    v: usize,
+) -> Vec<u8> {
     if bits != 2 {
         let (nsg, _) = planes_geom(bits, n_byte_groups);
-        return extract_codes_flat(&planes_packed_row(sign, low, bits, nsg, v), 1, bits, nsg * 8);
+        return extract_codes_flat(
+            &planes_packed_row(sign, low, bits, nsg, v),
+            1,
+            bits,
+            nsg * 8,
+        );
     }
     let nsg = n_byte_groups / 2;
     let base = (v / BLOCK) * nsg * BLOCK;
     let mut row = vec![0u8; n_byte_groups];
     for g in 0..nsg {
-        let (c0, c1) = planes_to_code_bytes(
-            sign[base + planes_slot(g, v % BLOCK)],
-            low[v * nsg + g],
-        );
+        let (c0, c1) =
+            planes_to_code_bytes(sign[base + planes_slot(g, v % BLOCK)], low[v * nsg + g]);
         row[2 * g] = c0;
         row[2 * g + 1] = c1;
     }
@@ -1841,14 +1959,25 @@ pub(crate) fn planes_read_row(sign: &[u8], low: &[u8], bits: usize, n_byte_group
 /// starting at a block boundary, from their sign-region blocks and low rows
 /// — the planes form of [`native_to_seq`]. Lanes past the last vector are
 /// zero, as a from-scratch repack leaves them.
-pub(crate) fn planes_to_seq(sign: &[u8], low: &[u8], bits: usize, n_byte_groups: usize, n_vectors: usize) -> Vec<u8> {
+pub(crate) fn planes_to_seq(
+    sign: &[u8],
+    low: &[u8],
+    bits: usize,
+    n_byte_groups: usize,
+    n_vectors: usize,
+) -> Vec<u8> {
     use rayon::prelude::*;
     if bits == 4 {
         return planes4_to_seq(sign, low, n_byte_groups, n_vectors);
     }
     if bits != 2 {
         let (nsg, _) = planes_geom(bits, n_byte_groups);
-        return repack_seq(&planes_to_packed(sign, low, bits, nsg, n_vectors), n_vectors, bits, nsg * 8);
+        return repack_seq(
+            &planes_to_packed(sign, low, bits, nsg, n_vectors),
+            n_vectors,
+            bits,
+            nsg * 8,
+        );
     }
     let nsg = n_byte_groups / 2;
     let n_blocks = n_vectors.div_ceil(BLOCK);
@@ -1880,7 +2009,12 @@ pub(crate) fn planes_to_seq(sign: &[u8], low: &[u8], bits: usize, n_byte_groups:
 
 /// Sequential-blocked code bytes -> (sign region, low region) — the planes
 /// form of [`seq_into_native`].
-pub(crate) fn planes_from_seq(seq: &[u8], bits: usize, n_byte_groups: usize, n_vectors: usize) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn planes_from_seq(
+    seq: &[u8],
+    bits: usize,
+    n_byte_groups: usize,
+    n_vectors: usize,
+) -> (Vec<u8>, Vec<u8>) {
     use rayon::prelude::*;
     if bits != 2 {
         let (nsg, _) = planes_geom(bits, n_byte_groups);
@@ -1905,9 +2039,15 @@ pub(crate) fn planes_from_seq(seq: &[u8], bits: usize, n_byte_groups: usize, n_v
     };
     let (sb, lb) = ((nsg * BLOCK).max(1), (nsg * BLOCK).max(1));
     if seq.len() >= 4 * 1024 * 1024 {
-        sign.par_chunks_mut(sb).zip(low.par_chunks_mut(lb)).enumerate().for_each(one);
+        sign.par_chunks_mut(sb)
+            .zip(low.par_chunks_mut(lb))
+            .enumerate()
+            .for_each(one);
     } else {
-        sign.chunks_mut(sb).zip(low.chunks_mut(lb)).enumerate().for_each(one);
+        sign.chunks_mut(sb)
+            .zip(low.chunks_mut(lb))
+            .enumerate()
+            .for_each(one);
     }
     (sign, low)
 }
@@ -1954,19 +2094,36 @@ pub(crate) fn planes_from_seq_owned(
             let direct = v1 * low_row <= c0 * block_bytes;
             let (head, tail) = seq.split_at_mut(c0 * block_bytes);
             let src = &tail[..nb * block_bytes];
-            let low_dst: &mut [u8] =
-                if direct { &mut head[v0 * low_row..v1 * low_row] } else { &mut low_buf[..(v1 - v0) * low_row] };
+            let low_dst: &mut [u8] = if direct {
+                &mut head[v0 * low_row..v1 * low_row]
+            } else {
+                &mut low_buf[..(v1 - v0) * low_row]
+            };
             let sign_dst = &mut sign[c0 * sb..c1 * sb];
             let one = |(i, (sblk, lrows)): (usize, (&mut [u8], &mut [u8]))| {
                 let in_block = (n_vectors - (c0 + i) * BLOCK).min(BLOCK);
-                planes4_seq_block(&src[i * block_bytes..(i + 1) * block_bytes], nsg, in_block, sblk, lrows);
+                planes4_seq_block(
+                    &src[i * block_bytes..(i + 1) * block_bytes],
+                    nsg,
+                    in_block,
+                    sblk,
+                    lrows,
+                );
             };
             // `low_dst` holds `v1 - v0` rows: whole blocks, the last one
             // possibly short, which `chunks_mut(lb)` hands over as is.
             if nb >= 8 {
-                sign_dst.par_chunks_mut(sb).zip(low_dst.par_chunks_mut(lb)).enumerate().for_each(one);
+                sign_dst
+                    .par_chunks_mut(sb)
+                    .zip(low_dst.par_chunks_mut(lb))
+                    .enumerate()
+                    .for_each(one);
             } else {
-                sign_dst.chunks_mut(sb).zip(low_dst.chunks_mut(lb)).enumerate().for_each(one);
+                sign_dst
+                    .chunks_mut(sb)
+                    .zip(low_dst.chunks_mut(lb))
+                    .enumerate()
+                    .for_each(one);
             }
             if !direct {
                 seq[v0 * low_row..v1 * low_row].copy_from_slice(&low_buf[..(v1 - v0) * low_row]);
@@ -1989,7 +2146,14 @@ pub(crate) fn planes_from_seq_owned(
             seq[v * low_row..(v + 1) * low_row].copy_from_slice(&packed[..low_row]);
             sign_rows[lane * nsg..(lane + 1) * nsg].copy_from_slice(&packed[low_row..]);
         }
-        let s = pack_blocked_native!(in_block, 1, 2, nsg, nsg * BLOCK, &sign_rows[..in_block * nsg]);
+        let s = pack_blocked_native!(
+            in_block,
+            1,
+            2,
+            nsg,
+            nsg * BLOCK,
+            &sign_rows[..in_block * nsg]
+        );
         sign[b * nsg * BLOCK..(b + 1) * nsg * BLOCK].copy_from_slice(&s);
     }
     seq.truncate(n_vectors * low_row);
@@ -2002,7 +2166,13 @@ pub(crate) fn planes_from_seq_owned(
 /// `(4g + j) * BLOCK + lane` holds dims `8g + 2j` (high nibble) and
 /// `8g + 2j + 1`; plane `p` of the planes row has dim `i` of group `g` at
 /// bit `7 - i % 8` of byte `g`.
-fn planes4_seq_block(blk: &[u8], nsg: usize, in_block: usize, sign_blk: &mut [u8], low_rows: &mut [u8]) {
+fn planes4_seq_block(
+    blk: &[u8],
+    nsg: usize,
+    in_block: usize,
+    sign_blk: &mut [u8],
+    low_rows: &mut [u8],
+) {
     let low_row = 3 * nsg;
     debug_assert!(low_rows.len() >= in_block * low_row);
     if in_block < BLOCK {
@@ -2027,7 +2197,8 @@ fn planes4_seq_block(blk: &[u8], nsg: usize, in_block: usize, sign_blk: &mut [u8
             for p in 0..4 {
                 let mut acc = 0u64;
                 for (j, &w) in words.iter().enumerate() {
-                    acc |= (((w >> (4 + p)) & ONES) << (7 - 2 * j)) | (((w >> p) & ONES) << (6 - 2 * j));
+                    acc |= (((w >> (4 + p)) & ONES) << (7 - 2 * j))
+                        | (((w >> p) & ONES) << (6 - 2 * j));
                 }
                 let bytes = acc.to_le_bytes();
                 for (i, &b) in bytes.iter().enumerate().take((in_block - l0).min(8)) {
@@ -2072,7 +2243,8 @@ fn planes4_to_seq(sign: &[u8], low: &[u8], n_byte_groups: usize, n_vectors: usiz
                 for j in 0..4 {
                     let mut w = 0u64;
                     for (p, &pl) in planes.iter().enumerate() {
-                        w |= (((pl >> (7 - 2 * j)) & ONES) << (4 + p)) | (((pl >> (6 - 2 * j)) & ONES) << p);
+                        w |= (((pl >> (7 - 2 * j)) & ONES) << (4 + p))
+                            | (((pl >> (6 - 2 * j)) & ONES) << p);
                     }
                     let o = (4 * g + j) * BLOCK + l0;
                     blk[o..o + n8].copy_from_slice(&w.to_le_bytes()[..n8]);
@@ -2081,7 +2253,9 @@ fn planes4_to_seq(sign: &[u8], low: &[u8], n_byte_groups: usize, n_vectors: usiz
         }
     };
     if out.len() >= 4 * 1024 * 1024 {
-        out.par_chunks_mut(block_bytes.max(1)).enumerate().for_each(one);
+        out.par_chunks_mut(block_bytes.max(1))
+            .enumerate()
+            .for_each(one);
     } else {
         out.chunks_mut(block_bytes.max(1)).enumerate().for_each(one);
     }
@@ -2159,7 +2333,11 @@ pub(crate) fn planes_sign_to_native(sign: &mut [u8], nsg: usize) {
 /// row) -> its sign bytes and its low row. The per-row form of
 /// [`planes_repack`], for a redo op or a tail row landing in a planes
 /// unit.
-pub(crate) fn planes_row_from_codes(codes: &[u8], bits: usize, n_byte_groups: usize) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn planes_row_from_codes(
+    codes: &[u8],
+    bits: usize,
+    n_byte_groups: usize,
+) -> (Vec<u8>, Vec<u8>) {
     let (nsg, low_row) = planes_geom(bits, n_byte_groups);
     debug_assert_eq!(codes.len(), n_byte_groups);
     let mut sign = vec![0u8; nsg];
@@ -2231,7 +2409,14 @@ pub(crate) fn planes_canonical_to_packed(
 }
 
 /// Move vector `src`'s codes into slot `dst` in both regions.
-pub(crate) fn planes_move(sign: &mut [u8], low: &mut [u8], bits: usize, n_byte_groups: usize, src: usize, dst: usize) {
+pub(crate) fn planes_move(
+    sign: &mut [u8],
+    low: &mut [u8],
+    bits: usize,
+    n_byte_groups: usize,
+    src: usize,
+    dst: usize,
+) {
     let (nsg, low_row) = planes_geom(bits, n_byte_groups);
     move_lane(sign, 2, nsg, src, dst, None);
     low.copy_within(src * low_row..(src + 1) * low_row, dst * low_row);
@@ -2325,7 +2510,9 @@ pub(crate) fn planes_stats(
     // Gaussian elimination with partial pivoting on the nf x nf system.
     let mut sol = atb;
     for i in 0..nf {
-        let piv = (i..nf).max_by(|&a, &b| ata[a][i].abs().total_cmp(&ata[b][i].abs())).unwrap_or(i);
+        let piv = (i..nf)
+            .max_by(|&a, &b| ata[a][i].abs().total_cmp(&ata[b][i].abs()))
+            .unwrap_or(i);
         ata.swap(i, piv);
         sol.swap(i, piv);
         let d = ata[i][i];
@@ -2342,7 +2529,13 @@ pub(crate) fn planes_stats(
             }
         }
     }
-    let coef = |i: usize| if ata[i][i].abs() < 1e-12 { 0.0 } else { (sol[i] / ata[i][i]) as f32 };
+    let coef = |i: usize| {
+        if ata[i][i].abs() < 1e-12 {
+            0.0
+        } else {
+            (sol[i] / ata[i][i]) as f32
+        }
+    };
     let mut beta = [0.0f32; 3];
     for (j, b) in beta.iter_mut().enumerate().take(bits - 1) {
         *b = coef(1 + j);
@@ -2351,14 +2544,28 @@ pub(crate) fn planes_stats(
     let (alpha1, beta1) = if det.abs() < 1e-12 {
         (coef(0), beta[bits - 2])
     } else {
-        (((b_s * w_all - b_r * w_sr) / det) as f32, ((b_r * w_all - b_s * w_sr) / det) as f32)
+        (
+            ((b_s * w_all - b_r * w_sr) / det) as f32,
+            ((b_r * w_all - b_s * w_sr) / det) as f32,
+        )
     };
-    PlanesStats { m: m as f32, alpha: coef(0), beta, alpha1, beta1 }
+    PlanesStats {
+        m: m as f32,
+        alpha: coef(0),
+        beta,
+        alpha1,
+        beta1,
+    }
 }
 
 /// Fraction of codes on an outer level (sign bit == low bit), sampled from
 /// the head of the cache. Fixes the sign plane's mean magnitude.
-pub(crate) fn planes_outer_frac(sign: &[u8], low: &[u8], n_vectors: usize, n_byte_groups: usize) -> f32 {
+pub(crate) fn planes_outer_frac(
+    sign: &[u8],
+    low: &[u8],
+    n_vectors: usize,
+    n_byte_groups: usize,
+) -> f32 {
     let nsg = n_byte_groups / 2;
     let n = n_vectors.min(64 * BLOCK);
     let (mut outer, mut total) = (0u64, 0u64);
@@ -2370,7 +2577,11 @@ pub(crate) fn planes_outer_frac(sign: &[u8], low: &[u8], n_vectors: usize, n_byt
             total += 8;
         }
     }
-    if total == 0 { 0.5 } else { outer as f32 / total as f32 }
+    if total == 0 {
+        0.5
+    } else {
+        outer as f32 / total as f32
+    }
 }
 
 /// H99: a strided sample of whole sign-region blocks with their vector

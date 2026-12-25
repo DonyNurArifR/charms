@@ -209,9 +209,18 @@ unsafe fn crc32c_three_hw_aarch64(a: &[u8], b: &[u8], c: &[u8]) -> (u32, u32, u3
     let n = a.len().min(b.len()).min(c.len()) / 8;
     let (mut x, mut y, mut z) = (0xFFFF_FFFFu32, 0xFFFF_FFFFu32, 0xFFFF_FFFFu32);
     for i in 0..n {
-        x = __crc32cd(x, u64::from_le_bytes(a[i * 8..i * 8 + 8].try_into().unwrap()));
-        y = __crc32cd(y, u64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()));
-        z = __crc32cd(z, u64::from_le_bytes(c[i * 8..i * 8 + 8].try_into().unwrap()));
+        x = __crc32cd(
+            x,
+            u64::from_le_bytes(a[i * 8..i * 8 + 8].try_into().unwrap()),
+        );
+        y = __crc32cd(
+            y,
+            u64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()),
+        );
+        z = __crc32cd(
+            z,
+            u64::from_le_bytes(c[i * 8..i * 8 + 8].try_into().unwrap()),
+        );
     }
     let fin = |mut crc: u32, tail: &[u8]| {
         for &v in tail {
@@ -219,7 +228,11 @@ unsafe fn crc32c_three_hw_aarch64(a: &[u8], b: &[u8], c: &[u8]) -> (u32, u32, u3
         }
         !crc
     };
-    (fin(x, &a[n * 8..]), fin(y, &b[n * 8..]), fin(z, &c[n * 8..]))
+    (
+        fin(x, &a[n * 8..]),
+        fin(y, &b[n * 8..]),
+        fin(z, &c[n * 8..]),
+    )
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -245,9 +258,18 @@ unsafe fn crc32c_three_hw_x86(a: &[u8], b: &[u8], c: &[u8]) -> (u32, u32, u32) {
     let n = a.len().min(b.len()).min(c.len()) / 8;
     let (mut x, mut y, mut z) = (0xFFFF_FFFFu64, 0xFFFF_FFFFu64, 0xFFFF_FFFFu64);
     for i in 0..n {
-        x = _mm_crc32_u64(x, u64::from_le_bytes(a[i * 8..i * 8 + 8].try_into().unwrap()));
-        y = _mm_crc32_u64(y, u64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()));
-        z = _mm_crc32_u64(z, u64::from_le_bytes(c[i * 8..i * 8 + 8].try_into().unwrap()));
+        x = _mm_crc32_u64(
+            x,
+            u64::from_le_bytes(a[i * 8..i * 8 + 8].try_into().unwrap()),
+        );
+        y = _mm_crc32_u64(
+            y,
+            u64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()),
+        );
+        z = _mm_crc32_u64(
+            z,
+            u64::from_le_bytes(c[i * 8..i * 8 + 8].try_into().unwrap()),
+        );
     }
     let fin = |mut crc: u32, tail: &[u8]| {
         for &v in tail {
@@ -378,12 +400,23 @@ impl Geo {
     /// The geometry of the file this build writes for an index: v8, with
     /// the given unit layout.
     pub fn v8(kind: u8, dim: usize, bit_width: usize, n_calib: usize, layout: u8) -> Geo {
-        Geo { kind, dim, bit_width, n_calib, version: 8, layout }
+        Geo {
+            kind,
+            dim,
+            bit_width,
+            n_calib,
+            version: 8,
+            layout,
+        }
     }
     /// Superblock bytes before the codebook: magic, version, bit width,
     /// kind, (v8: layout), dim, nonce, ops capacity.
     pub fn sb_fixed(&self) -> usize {
-        if self.version == 8 { 24 } else { 23 }
+        if self.version == 8 {
+            24
+        } else {
+            23
+        }
     }
     /// Bytes per row in the sequential-blocked layout, delegated to
     /// [`crate::pack::blocked_geometry`] — the ONE authority on this
@@ -422,12 +455,7 @@ impl Geo {
     /// needs more turns a ~856 KB read on the way into every sync into a
     /// ~16 KB one.
     pub fn hdr_probe_len(&self) -> usize {
-        16 + 31 * (self.row_bytes() + 4 + self.id_bytes(1))
-            + 4
-            + 4
-            + MAX_OPS * 4
-            + 12
-            + 4
+        16 + 31 * (self.row_bytes() + 4 + self.id_bytes(1)) + 4 + 4 + MAX_OPS * 4 + 12 + 4
     }
     /// One header slot's fixed capacity: gen, n, tail (31 rows), the
     /// pending-op groups, CRC. Writes and parses cover only the used
@@ -476,7 +504,6 @@ impl Geo {
     pub fn full_len(&self, n_vectors: usize) -> usize {
         self.unit_at(n_vectors / BLOCK)
     }
-
 }
 
 // ---------------------------------------------------------------------
@@ -540,8 +567,6 @@ impl SyncSource<'_> {
         }
     }
 }
-
-
 
 // ---------------------------------------------------------------------
 // Serialization pieces
@@ -657,7 +682,11 @@ fn unit_bytes(src: &SyncSource<'_>, block: usize) -> Vec<u8> {
     drop(codes);
     for lane in 0..BLOCK {
         let r = from + lane;
-        let v = if r < src.n_vectors { src.scales[r] } else { 0.0 };
+        let v = if r < src.n_vectors {
+            src.scales[r]
+        } else {
+            0.0
+        };
         u.extend_from_slice(&v.to_le_bytes());
     }
     if let Some(ids) = src.ids {
@@ -835,7 +864,12 @@ pub(crate) fn plan_incremental(
         // further byte — so a clear that completes is refused outright
         // rather than on a CRC that merely ought not to match.
         bytes[..8].copy_from_slice(&((gen % 2) ^ 1).to_le_bytes());
-        vec![Batch { ops: vec![(geo.hdr_at(slot) as u64, bytes)] }, batch]
+        vec![
+            Batch {
+                ops: vec![(geo.hdr_at(slot) as u64, bytes)],
+            },
+            batch,
+        ]
     } else {
         vec![batch]
     };
@@ -906,7 +940,10 @@ fn fsync_commit(f: &File) -> io::Result<()> {
 
 /// Apply a planned sync to the file: each batch's ops, then a barrier.
 pub(crate) fn run_sync(path: &Path, plan: &SyncPlan) -> io::Result<SyncCursor> {
-    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?;
     for batch in &plan.batches {
         for (off, bytes) in &batch.ops {
             f.seek(SeekFrom::Start(*off))?;
@@ -1129,7 +1166,6 @@ fn read_u32(raw: &[u8], at: usize) -> io::Result<u32> {
         .ok_or_else(|| bad("unexpected end of file"))
 }
 
-
 fn read_u64_at(raw: &[u8], at: usize) -> io::Result<u64> {
     raw.get(at..at + 8)
         .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
@@ -1284,7 +1320,12 @@ pub(crate) fn load(path: &Path, expect_calib_gen: u64, expect_kind: u8) -> io::R
         ))?
     ];
     crate::io::read_exact_at(&f, &mut raw, 0)?;
-    load_image(raw, expect_calib_gen, expect_kind, &path.display().to_string())
+    load_image(
+        raw,
+        expect_calib_gen,
+        expect_kind,
+        &path.display().to_string(),
+    )
 }
 
 /// Bytes a complete image of this file's geometry and row count occupies,
@@ -1320,7 +1361,14 @@ fn declared_len(f: &File) -> Option<u64> {
     if n_calib != 0 && n_calib != dim {
         return None;
     }
-    let geo = Geo { kind, dim, bit_width, n_calib, version, layout };
+    let geo = Geo {
+        kind,
+        dim,
+        bit_width,
+        n_calib,
+        version,
+        layout,
+    };
 
     // The row count lives in a header slot (gen, then n). Take the larger
     // of the two slots: whichever the loader ends up adopting, the image
@@ -1376,7 +1424,9 @@ pub(crate) fn load_image(
     if kind != expect_kind {
         return Err(bad(match kind {
             1 => format!("this v{version} file holds an IdMapIndex; load it with IdMapIndex::load"),
-            0 => format!("this v{version} file holds a TurboQuantIndex; load it with TurboQuantIndex::load"),
+            0 => format!(
+                "this v{version} file holds a TurboQuantIndex; load it with TurboQuantIndex::load"
+            ),
             k => format!("unknown v{version} index kind {k}"),
         }));
     }
@@ -1472,7 +1522,9 @@ pub(crate) fn load_image(
     };
     let row_bytes = geo.row_bytes();
     if layout == LAYOUT_PLANES && dim != 0 && !crate::pack::planes_geom_ok(bit_width, row_bytes) {
-        return Err(bad(format!("dim {dim} has no planes layout at {bit_width} bits")));
+        return Err(bad(format!(
+            "dim {dim} has no planes layout at {bit_width} bits"
+        )));
     }
 
     // --- pick the newest valid header --------------------------------
@@ -1489,11 +1541,12 @@ pub(crate) fn load_image(
     let delta_ok = |h: &ParsedHdr| -> bool {
         delta_verified(h, geo.unit_len(), |b, d| {
             let at = geo.unit_at(b);
-            raw.get(at..at + geo.unit_len()).map(|u| d.push(u)).is_some()
+            raw.get(at..at + geo.unit_len())
+                .map(|u| d.push(u))
+                .is_some()
         })
     };
-    let mut cands: Vec<ParsedHdr> =
-        [parse_hdr(0), parse_hdr(1)].into_iter().flatten().collect();
+    let mut cands: Vec<ParsedHdr> = [parse_hdr(0), parse_hdr(1)].into_iter().flatten().collect();
     cands.sort_by_key(|h| std::cmp::Reverse(h.gen));
     let newest = cands.first().map(|h| h.gen);
     let Some(chosen) = cands.into_iter().find(delta_ok) else {
@@ -1537,7 +1590,10 @@ pub(crate) fn load_image(
     let n_blocks = n_vectors / BLOCK;
     let total_blocks = n_vectors.div_ceil(BLOCK);
     let block_bytes = BLOCK * row_bytes;
-    debug_assert!(geo.unit_at(0) >= block_bytes, "compaction dest must trail the sources");
+    debug_assert!(
+        geo.unit_at(0) >= block_bytes,
+        "compaction dest must trail the sources"
+    );
 
     let n_tail = n_vectors % BLOCK;
     let tail_copy: Vec<u8> = raw
@@ -1571,7 +1627,11 @@ pub(crate) fn load_image(
         (0, 0)
     };
     let (sb, lb) = (nsg * BLOCK, BLOCK * low_row);
-    let mut sign: Vec<u8> = if layout == LAYOUT_PLANES { vec![0u8; total_blocks * sb] } else { Vec::new() };
+    let mut sign: Vec<u8> = if layout == LAYOUT_PLANES {
+        vec![0u8; total_blocks * sb]
+    } else {
+        Vec::new()
+    };
     for b in 0..n_blocks {
         let at = geo.unit_at(b);
         if raw.len() < at + geo.unit_len() {
@@ -1653,11 +1713,17 @@ pub(crate) fn load_image(
         }
         scales.push(v);
         if kind == 1 {
-            ids.push(u64::from_le_bytes(row[row_bytes + 4..row_bytes + 12].try_into().unwrap()));
+            ids.push(u64::from_le_bytes(
+                row[row_bytes + 4..row_bytes + 12].try_into().unwrap(),
+            ));
         }
     }
 
-    let (seq_blocked, low) = if layout == LAYOUT_PLANES { (Vec::new(), seq_blocked) } else { (seq_blocked, Vec::new()) };
+    let (seq_blocked, low) = if layout == LAYOUT_PLANES {
+        (Vec::new(), seq_blocked)
+    } else {
+        (seq_blocked, Vec::new())
+    };
     Ok(V7Load {
         dim,
         bit_width,
@@ -1717,24 +1783,17 @@ pub(crate) enum CursorState {
 /// descriptor exists for: a commit whose data never landed would look
 /// newest here while `load` correctly falls back, and every subsequent
 /// sync would refuse as Foreign with no way out.
-pub(crate) fn cursor_state(
-    path: &Path,
-    cursor: &SyncCursor,
-    geo: &Geo,
-) -> io::Result<CursorState> {
+pub(crate) fn cursor_state(path: &Path, cursor: &SyncCursor, geo: &Geo) -> io::Result<CursorState> {
     let mut f = match File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(CursorState::Replaced),
         Err(e) => return Err(e),
     };
-    let file_len =
-        usize::try_from(f.metadata()?.len()).map_err(|_| bad("file too large"))?;
+    let file_len = usize::try_from(f.metadata()?.len()).map_err(|_| bad("file too large"))?;
     let mut head = [0u8; 20];
     match f.read_exact(&mut head) {
         Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-            return Ok(CursorState::Replaced)
-        }
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(CursorState::Replaced),
         Err(e) => return Err(e),
     }
     let (version, layout) = match (&head[..4], head[4]) {
@@ -1802,10 +1861,7 @@ pub(crate) fn cursor_state(
             want = full;
         }
     };
-    let mut cands: Vec<ParsedHdr> = [read_slot(0), read_slot(1)]
-        .into_iter()
-        .flatten()
-        .collect();
+    let mut cands: Vec<ParsedHdr> = [read_slot(0), read_slot(1)].into_iter().flatten().collect();
     cands.sort_by_key(|h| std::cmp::Reverse(h.gen));
     // The cursor's own commit, still the newest header on the file, needs no
     // delta re-read: it was verified when the cursor was established, and
@@ -1933,7 +1989,9 @@ pub(crate) fn reseal_for_test(bytes: &mut [u8], geo: &Geo) {
         }
         let h = &bytes[at..at + hdr_len];
         let n = u64::from_le_bytes(h[8..16].try_into().unwrap()) as usize;
-        let Some(mut p) = (n % BLOCK).checked_mul(tail_row).and_then(|t| t.checked_add(16))
+        let Some(mut p) = (n % BLOCK)
+            .checked_mul(tail_row)
+            .and_then(|t| t.checked_add(16))
         else {
             continue;
         };
@@ -1941,7 +1999,9 @@ pub(crate) fn reseal_for_test(bytes: &mut [u8], geo: &Geo) {
             h.get(q..q + 4)
                 .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
         };
-        let Some(n_units) = read_u32_at(h, p) else { continue };
+        let Some(n_units) = read_u32_at(h, p) else {
+            continue;
+        };
         p += 4;
         let mut ok = true;
         for _ in 0..n_units {
@@ -1961,7 +2021,9 @@ pub(crate) fn reseal_for_test(bytes: &mut [u8], geo: &Geo) {
         if !ok {
             continue;
         }
-        let Some(n_mat) = read_u32_at(h, p) else { continue };
+        let Some(n_mat) = read_u32_at(h, p) else {
+            continue;
+        };
         let Some(np) = (n_mat as usize)
             .checked_mul(4)
             .and_then(|v| v.checked_add(p + 4 + 12))
@@ -1998,7 +2060,9 @@ mod tests {
         let mut data = vec![0u8; 100_000];
         let mut s = 0x9E37_79B9_7F4A_7C15u64;
         for b in data.iter_mut() {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             *b = (s >> 56) as u8;
         }
         let third = data.len() / 3;
@@ -2105,7 +2169,9 @@ mod tests {
             s ^= s << 17;
             *b = (s >> 32) as u8;
         }
-        for total in [0usize, 1, 7, 8, 4094, 4095, 4096, 4097, 6143, 6144, 12_289, 20_000] {
+        for total in [
+            0usize, 1, 7, 8, 4094, 4095, 4096, 4097, 6143, 6144, 12_289, 20_000,
+        ] {
             let buf = &data[..total];
             let want = crc32(buf);
             for chunk in [1usize, 3, 8, 64, 1000, 2048, 4096, 65_536] {
@@ -2147,7 +2213,11 @@ mod tests {
                 bit_width,
                 n_calib,
                 version,
-                layout: if version == 8 && bit_width != 3 { LAYOUT_PLANES } else { LAYOUT_SEQ },
+                layout: if version == 8 && bit_width != 3 {
+                    LAYOUT_PLANES
+                } else {
+                    LAYOUT_SEQ
+                },
             };
             let row = dim / (8 / bit_width);
             let id1 = if kind == 1 { 8 } else { 0 };

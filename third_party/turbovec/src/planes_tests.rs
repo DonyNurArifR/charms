@@ -15,7 +15,9 @@ use crate::{pack, TurboQuantIndex, BLOCK};
 struct PlanesOn(#[allow(dead_code)] std::sync::RwLockReadGuard<'static, ()>);
 impl PlanesOn {
     fn new(min_vectors: usize) -> Self {
-        let gate = crate::search::SCALAR_FALLBACK_GATE.read().unwrap_or_else(|e| e.into_inner());
+        let gate = crate::search::SCALAR_FALLBACK_GATE
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
         pack::PLANES_TEST.with(|c| c.set(Some((true, min_vectors))));
         PlanesOn(gate)
     }
@@ -50,7 +52,9 @@ fn unit_vectors(n: usize, dim: usize, seed: u64) -> Vec<f32> {
     for row in out.chunks_mut(dim) {
         let mut norm = 0.0f64;
         for x in row.iter_mut() {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             // Symmetric about zero: 31 random bits over 2^30, less one.
             let v = ((s >> 33) as f64 / (1u64 << 30) as f64) - 1.0;
             *x = v as f32;
@@ -69,7 +73,9 @@ fn packed_rows(n: usize, dim: usize, seed: u64) -> Vec<u8> {
     let mut s = seed | 1;
     (0..n * 2 * (dim / 8))
         .map(|_| {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (s >> 56) as u8
         })
         .collect()
@@ -113,7 +119,11 @@ fn gather_and_spread_tables_invert_each_other() {
                 | ((0..4).fold(0u8, |a, j| a | (((c1 >> (7 - 2 * j)) & 1) << (3 - j))));
             let low = ((0..4).fold(0u8, |a, j| a | (((c0 >> (6 - 2 * j)) & 1) << (7 - j))))
                 | ((0..4).fold(0u8, |a, j| a | (((c1 >> (6 - 2 * j)) & 1) << (3 - j))));
-            assert_eq!(pack::planes_to_code_bytes(sign, low), (c0, c1), "c0={c0:#x} c1={c1:#x}");
+            assert_eq!(
+                pack::planes_to_code_bytes(sign, low),
+                (c0, c1),
+                "c0={c0:#x} c1={c1:#x}"
+            );
             assert_eq!(
                 pack::PLANES_COMB[((sign & 0xF0) | (low >> 4)) as usize],
                 c0,
@@ -227,9 +237,14 @@ fn outer_fraction_counts_codes_whose_bits_agree() {
         let n = 40;
         let seq_rows = vec![byte; n * NBG];
         let n_blocks = n.div_ceil(BLOCK);
-        let seq = pack::pack_blocked_sequential(n, n_blocks, NBG, n_blocks * NBG * BLOCK, &seq_rows);
+        let seq =
+            pack::pack_blocked_sequential(n, n_blocks, NBG, n_blocks * NBG * BLOCK, &seq_rows);
         let (sign, low) = pack::planes_from_seq(&seq, 2, NBG, n);
-        assert_eq!(pack::planes_outer_frac(&sign, &low, n, NBG), want, "byte={byte:#x}");
+        assert_eq!(
+            pack::planes_outer_frac(&sign, &low, n, NBG),
+            want,
+            "byte={byte:#x}"
+        );
     }
 }
 
@@ -242,9 +257,18 @@ fn size_gate_and_sample_thresholds() {
             assert!(!pack::planes_wanted(2, NBG, 99));
             assert!(pack::planes_wanted(2, NBG, 100));
             assert!(pack::planes_wanted(4, DIM / 2, 100));
-            assert!(!pack::planes_wanted(4, DIM / 2 + 8, 100), "4-bit needs whole 16-group units");
-            assert!(!pack::planes_wanted(3, DIM / 2, 100), "3-bit never takes the layout");
-            assert!(!pack::planes_wanted(2, NBG + 4, 100), "needs whole 8-group units");
+            assert!(
+                !pack::planes_wanted(4, DIM / 2 + 8, 100),
+                "4-bit needs whole 16-group units"
+            );
+            assert!(
+                !pack::planes_wanted(3, DIM / 2, 100),
+                "3-bit never takes the layout"
+            );
+            assert!(
+                !pack::planes_wanted(2, NBG + 4, 100),
+                "needs whole 8-group units"
+            );
         }
     }
     assert!(!classic(|| pack::planes_wanted(2, NBG, 1 << 20)));
@@ -256,7 +280,9 @@ fn size_gate_and_sample_thresholds() {
     let sign = vec![0u8; (small.div_ceil(BLOCK)) * nsg * BLOCK];
     assert!(pack::planes_sample(&sign, &vec![1.0; small], small, NBG / 2).is_none());
     let big = 1024 * BLOCK;
-    let sign: Vec<u8> = (0..big / BLOCK * nsg * BLOCK).map(|i| (i / (nsg * BLOCK)) as u8).collect();
+    let sign: Vec<u8> = (0..big / BLOCK * nsg * BLOCK)
+        .map(|i| (i / (nsg * BLOCK)) as u8)
+        .collect();
     let scales: Vec<f32> = (0..big).map(|v| v as f32).collect();
     let (codes, s) = pack::planes_sample(&sign, &scales, big, NBG / 2).expect("sample");
     assert_eq!(codes.len(), 48 * nsg * BLOCK);
@@ -316,7 +342,11 @@ fn a_shortlist_that_covers_the_index_reproduces_the_exact_scan() {
     assert!(is_planes(&ix) && !is_planes(&base));
     for k in [1usize, 10, 100, 500] {
         assert_eq!(rows(&ix, &q, k), rows(&base, &q, k), "batched k={k}");
-        assert_eq!(rows(&ix, &q[..DIM], k), rows(&base, &q[..DIM], k), "single k={k}");
+        assert_eq!(
+            rows(&ix, &q[..DIM], k),
+            rows(&base, &q[..DIM], k),
+            "single k={k}"
+        );
     }
 }
 
@@ -330,7 +360,11 @@ fn near_queries(data: &[f32], nq: usize, seed: u64) -> Vec<f32> {
     let mut q = Vec::with_capacity(nq * DIM);
     for qi in 0..nq {
         let row = &data[(qi * 97 + 13) % n * DIM..][..DIM];
-        q.extend(row.iter().zip(&noise[qi * DIM..][..DIM]).map(|(a, b)| a + 0.3 * b));
+        q.extend(
+            row.iter()
+                .zip(&noise[qi * DIM..][..DIM])
+                .map(|(a, b)| a + 0.3 * b),
+        );
     }
     q
 }
@@ -350,7 +384,9 @@ fn a_high_dimensional_rescore_matches_the_exact_scan_bit_for_bit() {
         for row in out.chunks_mut(D) {
             let mut norm = 0.0f64;
             for x in row.iter_mut() {
-                s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 let v = ((s >> 33) as f64 / (1u64 << 30) as f64) - 1.0;
                 *x = v as f32;
                 norm += v * v;
@@ -377,7 +413,11 @@ fn a_high_dimensional_rescore_matches_the_exact_scan_bit_for_bit() {
     assert!(is_planes(&ix) && !is_planes(&base));
     for k in [1usize, 10, 120] {
         assert_eq!(rows(&ix, &q, k), rows(&base, &q, k), "batched k={k}");
-        assert_eq!(rows(&ix, &q[..D], k), rows(&base, &q[..D], k), "single k={k}");
+        assert_eq!(
+            rows(&ix, &q[..D], k),
+            rows(&base, &q[..D], k),
+            "single k={k}"
+        );
     }
 }
 
@@ -394,8 +434,12 @@ fn assert_exact_scores(n: usize, nq: usize, k: usize, single: bool) {
     for qi in 0..nq {
         let one = &q[qi * DIM..(qi + 1) * DIM];
         let all = base.search(one, n);
-        let exact: std::collections::HashMap<i64, u32> =
-            all.indices.iter().zip(&all.scores).map(|(&i, &s)| (i, s.to_bits())).collect();
+        let exact: std::collections::HashMap<i64, u32> = all
+            .indices
+            .iter()
+            .zip(&all.scores)
+            .map(|(&i, &s)| (i, s.to_bits()))
+            .collect();
         let top: std::collections::HashSet<i64> = all.indices[..k].iter().copied().collect();
         let got = if single {
             rows(&ix, one, k).remove(0)
@@ -403,11 +447,17 @@ fn assert_exact_scores(n: usize, nq: usize, k: usize, single: bool) {
             rows(&ix, &q, k).remove(qi)
         };
         assert_eq!(got.len(), k);
-        assert_eq!(got[0].0, all.indices[0], "q={qi}: best match differs from the exact scan's");
+        assert_eq!(
+            got[0].0, all.indices[0],
+            "q={qi}: best match differs from the exact scan's"
+        );
         let mut seen = std::collections::HashSet::new();
         for (j, &(id, bits)) in got.iter().enumerate() {
             assert!(seen.insert(id), "duplicate id {id}");
-            assert_eq!(exact[&id], bits, "q={qi} id={id}: score is not the exact scan's");
+            assert_eq!(
+                exact[&id], bits,
+                "q={qi} id={id}: score is not the exact scan's"
+            );
             if j > 0 {
                 assert!(
                     f32::from_bits(got[j - 1].1) >= f32::from_bits(bits),
@@ -418,7 +468,10 @@ fn assert_exact_scores(n: usize, nq: usize, k: usize, single: bool) {
             total += 1;
         }
     }
-    eprintln!("planes overlap n={n} k={k} single={single}: {:.4}", hit as f64 / total as f64);
+    eprintln!(
+        "planes overlap n={n} k={k} single={single}: {:.4}",
+        hit as f64 / total as f64
+    );
 }
 
 #[test]
@@ -458,7 +511,12 @@ fn masked_planes_search_respects_the_mask_and_keeps_exact_scores() {
     let all = base.search_with_mask(&q, n, Some(&mask));
     for qi in 0..6 {
         let exact: std::collections::HashMap<i64, u32> = (0..all.k)
-            .map(|j| (all.indices[qi * all.k + j], all.scores[qi * all.k + j].to_bits()))
+            .map(|j| {
+                (
+                    all.indices[qi * all.k + j],
+                    all.scores[qi * all.k + j].to_bits(),
+                )
+            })
             .collect();
         for j in 0..got.k {
             let id = got.indices[qi * got.k + j];
@@ -509,7 +567,12 @@ fn assert_masked_matches_classic(bits: usize) {
                 };
                 let row = if single { 0 } else { qi };
                 let exact: std::collections::HashMap<i64, u32> = (0..all.k)
-                    .map(|j| (all.indices[qi * all.k + j], all.scores[qi * all.k + j].to_bits()))
+                    .map(|j| {
+                        (
+                            all.indices[qi * all.k + j],
+                            all.scores[qi * all.k + j].to_bits(),
+                        )
+                    })
                     .collect();
                 assert_eq!(got.k, k, "{bits}-bit {what} single={single}");
                 assert_eq!(
@@ -521,10 +584,23 @@ fn assert_masked_matches_classic(bits: usize) {
                 for j in 0..k {
                     let id = got.indices[row * k + j];
                     let s = got.scores[row * k + j];
-                    assert!(mask[id as usize], "{bits}-bit {what} q={qi} single={single}: masked-out id {id}");
-                    assert!(seen.insert(id), "{bits}-bit {what} q={qi}: duplicate id {id}");
-                    assert_eq!(exact[&id], s.to_bits(), "{bits}-bit {what} q={qi} id={id}: not the exact score");
-                    assert!(j == 0 || got.scores[row * k + j - 1] >= s, "{bits}-bit {what} q={qi}: out of order");
+                    assert!(
+                        mask[id as usize],
+                        "{bits}-bit {what} q={qi} single={single}: masked-out id {id}"
+                    );
+                    assert!(
+                        seen.insert(id),
+                        "{bits}-bit {what} q={qi}: duplicate id {id}"
+                    );
+                    assert_eq!(
+                        exact[&id],
+                        s.to_bits(),
+                        "{bits}-bit {what} q={qi} id={id}: not the exact score"
+                    );
+                    assert!(
+                        j == 0 || got.scores[row * k + j - 1] >= s,
+                        "{bits}-bit {what} q={qi}: out of order"
+                    );
                 }
             }
         }
@@ -554,8 +630,16 @@ fn the_image_does_not_depend_on_the_layout() {
     let ix = build(&data);
     assert!(is_planes(&ix));
     let planes_bytes = ix.to_bytes();
-    assert_eq!(image(&ix), want, "a planes index carries the classic index's image");
-    assert_eq!(planes_bytes.len(), classic_bytes.len(), "a planes unit is the size of a sequential one");
+    assert_eq!(
+        image(&ix),
+        want,
+        "a planes index carries the classic index's image"
+    );
+    assert_eq!(
+        planes_bytes.len(),
+        classic_bytes.len(),
+        "a planes unit is the size of a sequential one"
+    );
     assert_ne!(planes_bytes, classic_bytes, "the unit layouts differ");
     // Either file loads under the layout, lands in it and searches like
     // a built one; and writes back its own bytes.
@@ -673,7 +757,10 @@ fn the_layout_holds_the_same_bytes_per_vector() {
     let data = unit_vectors(40_000, DIM, 51);
     let cache_bytes = |ix: &TurboQuantIndex| {
         let c = ix.blocked.get().expect("cache");
-        (c.data.len() + c.low.len(), c.data.capacity() + c.low.capacity())
+        (
+            c.data.len() + c.low.len(),
+            c.data.capacity() + c.low.capacity(),
+        )
     };
     let grow = |ix: &mut TurboQuantIndex| {
         for chunk in data[8_000 * DIM..].chunks(1_000 * DIM) {
@@ -716,18 +803,31 @@ fn low_dot_kernels_match_the_scalar_sum() {
             .iter()
             .map(|&x| {
                 let m = ((x.abs() * 63.0 / q_max + 0.5) as i64).min(63);
-                if x < 0.0 { -m } else { m }
+                if x < 0.0 {
+                    -m
+                } else {
+                    m
+                }
             })
             .collect();
         for seed in 0..20u64 {
             let row = &packed_rows(1, dim, 71 + seed)[..dim / 8];
-            let want: i64 =
-                (0..dim).filter(|&i| row[i / 8] & (0x80 >> (i % 8)) != 0).map(|i| w[i]).sum();
-            assert_eq!(low_dot_scalar(planes.masks(), row), want, "scalar dim={dim} seed={seed}");
+            let want: i64 = (0..dim)
+                .filter(|&i| row[i / 8] & (0x80 >> (i % 8)) != 0)
+                .map(|i| w[i])
+                .sum();
+            assert_eq!(
+                low_dot_scalar(planes.masks(), row),
+                want,
+                "scalar dim={dim} seed={seed}"
+            );
             assert_eq!(low_dot(&planes, row), want, "kernel dim={dim} seed={seed}");
         }
         // Every bit set: the signed weights' own sum.
-        assert_eq!(low_dot(&planes, &vec![0xFF; dim / 8]), w.iter().sum::<i64>());
+        assert_eq!(
+            low_dot(&planes, &vec![0xFF; dim / 8]),
+            w.iter().sum::<i64>()
+        );
         assert_eq!(low_dot(&planes, &vec![0; dim / 8]), 0);
     }
     // The SIMD mask build (x86) agrees with the scalar one byte for byte.
@@ -775,12 +875,26 @@ fn four_bit_layout_round_trips() {
         let flat = pack::extract_codes_flat(&packed, n, 4, DIM);
         let seq = pack::repack_seq(&packed, n, 4, DIM);
         for v in 0..n {
-            assert_eq!(pack::planes_packed_row(&sign, &low, 4, nsg, v), &packed[v * row..(v + 1) * row]);
-            assert_eq!(pack::planes_read_row(&sign, &low, 4, nbg, v), &flat[v * nbg..(v + 1) * nbg]);
+            assert_eq!(
+                pack::planes_packed_row(&sign, &low, 4, nsg, v),
+                &packed[v * row..(v + 1) * row]
+            );
+            assert_eq!(
+                pack::planes_read_row(&sign, &low, 4, nbg, v),
+                &flat[v * nbg..(v + 1) * nbg]
+            );
         }
         assert_eq!(pack::planes_to_seq(&sign, &low, 4, nbg, n), seq, "n={n}");
-        assert_eq!(pack::planes_from_seq(&seq, 4, nbg, n), (sign.clone(), low.clone()), "n={n}");
-        assert_eq!(pack::planes_from_seq_owned(seq.clone(), 4, nbg, n), (sign.clone(), low.clone()), "owned n={n}");
+        assert_eq!(
+            pack::planes_from_seq(&seq, 4, nbg, n),
+            (sign.clone(), low.clone()),
+            "n={n}"
+        );
+        assert_eq!(
+            pack::planes_from_seq_owned(seq.clone(), 4, nbg, n),
+            (sign.clone(), low.clone()),
+            "owned n={n}"
+        );
     }
     // Append, block-range patch and move against a full repack.
     let (n0, n1) = (45usize, 60usize);
@@ -792,7 +906,12 @@ fn four_bit_layout_round_trips() {
     let (mut sign, mut low, _) = pack::planes_repack(&packed[..n0 * row], n0, 4, DIM);
     let first_block = n0 / BLOCK;
     let (sp, lp) = pack::planes_repack_block_range(
-        &packed, n0 + n1, 4, DIM, first_block, (n0 + n1).div_ceil(BLOCK),
+        &packed,
+        n0 + n1,
+        4,
+        DIM,
+        first_block,
+        (n0 + n1).div_ceil(BLOCK),
     );
     sign.truncate(first_block * nsg * BLOCK);
     sign.extend_from_slice(&sp);
@@ -815,9 +934,14 @@ fn four_bit_seq_conversions_match_the_generic_route() {
         return;
     }
     let _on = PlanesOn::new(0);
-    for (dim, n) in [(64usize, 2 * 256 * BLOCK + 5), (1536, 9 * BLOCK + 3), (DIM, 300 * BLOCK + 7)] {
+    for (dim, n) in [
+        (64usize, 2 * 256 * BLOCK + 5),
+        (1536, 9 * BLOCK + 3),
+        (DIM, 300 * BLOCK + 7),
+    ] {
         let nbg = dim / 2;
-        let packed: Vec<u8> = packed_rows(2 * n, dim, 131 + dim as u64)[..n * 4 * (dim / 8)].to_vec();
+        let packed: Vec<u8> =
+            packed_rows(2 * n, dim, 131 + dim as u64)[..n * 4 * (dim / 8)].to_vec();
         let seq = pack::repack_seq(&packed, n, 4, dim);
         let (s_gen, l_gen) = pack::planes_from_seq(&seq, 4, nbg, n);
         let (s_new, l_new) = pack::planes_from_seq_owned(seq.clone(), 4, nbg, n);
@@ -825,7 +949,11 @@ fn four_bit_seq_conversions_match_the_generic_route() {
             panic!("sign region dim={dim} n={n}: first difference at byte {i} (block {}, offset {}): new {} generic {}", i / (dim / 8 * BLOCK), i % (dim / 8 * BLOCK), s_new[i], s_gen[i]);
         }
         assert_eq!(l_new, l_gen, "low region dim={dim} n={n}");
-        assert_eq!(pack::planes_to_seq(&s_new, &l_new, 4, nbg, n), seq, "round trip dim={dim} n={n}");
+        assert_eq!(
+            pack::planes_to_seq(&s_new, &l_new, 4, nbg, n),
+            seq,
+            "round trip dim={dim} n={n}"
+        );
     }
 }
 
@@ -847,20 +975,28 @@ fn a_v8_unit_is_the_canonical_planes_of_its_block() {
                 continue;
             }
             let n = 2 * BLOCK + 5;
-            let packed: Vec<u8> = packed_rows(2 * n, dim, 171 + dim as u64 + bits as u64)[..n * bits * (dim / 8)].to_vec();
+            let packed: Vec<u8> = packed_rows(2 * n, dim, 171 + dim as u64 + bits as u64)
+                [..n * bits * (dim / 8)]
+                .to_vec();
             let seq = pack::repack_seq(&packed, n, bits, dim);
             let (nsg0, low_row0) = pack::planes_geom(bits, nbg);
             let mut sign = vec![0u8; n.div_ceil(BLOCK) * nsg0 * BLOCK];
             let mut low = vec![0u8; n * low_row0];
             for v in 0..n {
                 let (b, lane) = (v / BLOCK, v % BLOCK);
-                let codes: Vec<u8> = (0..nbg).map(|g| seq[b * nbg * BLOCK + g * BLOCK + lane]).collect();
+                let codes: Vec<u8> = (0..nbg)
+                    .map(|g| seq[b * nbg * BLOCK + g * BLOCK + lane])
+                    .collect();
                 pack::planes_write_row_canonical(&mut sign, &mut low, bits, nbg, v, &codes);
             }
             pack::planes_sign_to_native(&mut sign, nsg0);
             if pack::planes_for(bits, nbg) {
                 let (s2, l2, _) = pack::planes_repack(&packed, n, bits, dim);
-                assert_eq!((&sign, &low), (&s2, &l2), "{bits} bits dim {dim}: the loader's regions are the repack's");
+                assert_eq!(
+                    (&sign, &low),
+                    (&s2, &l2),
+                    "{bits} bits dim {dim}: the loader's regions are the repack's"
+                );
             }
             // Units from the cache, then back through the row writer.
             let mut unit = Vec::new();
@@ -872,7 +1008,9 @@ fn a_v8_unit_is_the_canonical_planes_of_its_block() {
             let mut low2 = vec![0u8; n * low_row];
             for v in 0..n {
                 let (b, lane) = (v / BLOCK, v % BLOCK);
-                let codes: Vec<u8> = (0..nbg).map(|g| seq[b * nbg * BLOCK + g * BLOCK + lane]).collect();
+                let codes: Vec<u8> = (0..nbg)
+                    .map(|g| seq[b * nbg * BLOCK + g * BLOCK + lane])
+                    .collect();
                 pack::planes_write_row_canonical(&mut sign2, &mut low2, bits, nbg, v, &codes);
             }
             pack::planes_sign_to_native(&mut sign2, nsg);
@@ -884,12 +1022,17 @@ fn a_v8_unit_is_the_canonical_planes_of_its_block() {
             let mut canon_sign = Vec::new();
             let mut canon_low = Vec::new();
             for b in 0..n.div_ceil(BLOCK) {
-                let u = &unit[b * (unit_sb + BLOCK * low_row)..(b + 1) * (unit_sb + BLOCK * low_row)];
+                let u =
+                    &unit[b * (unit_sb + BLOCK * low_row)..(b + 1) * (unit_sb + BLOCK * low_row)];
                 canon_sign.extend_from_slice(&u[..unit_sb]);
                 let rows_here = (n - b * BLOCK).min(BLOCK);
                 canon_low.extend_from_slice(&u[unit_sb..unit_sb + rows_here * low_row]);
             }
-            assert_eq!(pack::planes_canonical_to_packed(&canon_sign, &canon_low, bits, nbg, n), packed, "{bits} bits dim {dim}: unit -> packed");
+            assert_eq!(
+                pack::planes_canonical_to_packed(&canon_sign, &canon_low, bits, nbg, n),
+                packed,
+                "{bits} bits dim {dim}: unit -> packed"
+            );
         }
     }
 }
@@ -910,7 +1053,9 @@ fn a_planes_file_reads_back_to_the_sequential_rows_from_its_canonical_form() {
                 continue;
             }
             let n = 3 * BLOCK + 11;
-            let packed: Vec<u8> = packed_rows(2 * n, dim, 191 + dim as u64 + bits as u64)[..n * bits * (dim / 8)].to_vec();
+            let packed: Vec<u8> = packed_rows(2 * n, dim, 191 + dim as u64 + bits as u64)
+                [..n * bits * (dim / 8)]
+                .to_vec();
             let seq = pack::repack_seq(&packed, n, bits, dim);
             // Canonical regions, built row by row as the loader does.
             let (nsg, low_row) = pack::planes_geom(bits, nbg);
@@ -918,10 +1063,17 @@ fn a_planes_file_reads_back_to_the_sequential_rows_from_its_canonical_form() {
             let mut low = vec![0u8; n * low_row];
             for v in 0..n {
                 let (b, lane) = (v / BLOCK, v % BLOCK);
-                let codes: Vec<u8> = (0..nbg).map(|g| seq[b * nbg * BLOCK + g * BLOCK + lane]).collect();
+                let codes: Vec<u8> = (0..nbg)
+                    .map(|g| seq[b * nbg * BLOCK + g * BLOCK + lane])
+                    .collect();
                 pack::planes_write_row_canonical(&mut sign, &mut low, bits, nbg, v, &codes);
             }
-            let back = pack::repack_seq(&pack::planes_canonical_to_packed(&sign, &low, bits, nbg, n), n, bits, dim);
+            let back = pack::repack_seq(
+                &pack::planes_canonical_to_packed(&sign, &low, bits, nbg, n),
+                n,
+                bits,
+                dim,
+            );
             assert_eq!(back, seq, "{bits} bits dim {dim}");
         }
     }
@@ -941,13 +1093,22 @@ fn four_bit_stats_fit_the_codebook() {
     // The sign plane's weight is a magnitude inside the codebook's range,
     // and the fit puts more weight on a more significant bit.
     assert!(st.m > cent[8] && st.m < cent[15], "m={}", st.m);
-    assert!(st.alpha > 0.0 && st.beta[2] > st.beta[1] && st.beta[1] > st.beta[0] && st.beta[0] > 0.0, "{st:?}");
+    assert!(
+        st.alpha > 0.0 && st.beta[2] > st.beta[1] && st.beta[1] > st.beta[0] && st.beta[0] > 0.0,
+        "{st:?}"
+    );
     // The fitted levels track the real ones: within a fifth of the spread.
     for code in 0..16usize {
         let sgn = if code >= 8 { 1.0 } else { -1.0 };
         let fit: f32 = st.alpha * sgn
-            + (0..3).map(|j| st.beta[j] * if (code >> j) & 1 != 0 { 1.0 } else { -1.0 }).sum::<f32>();
-        assert!((fit - cent[code]).abs() < 0.2 * cent[15], "code {code}: fit {fit} level {}", cent[code]);
+            + (0..3)
+                .map(|j| st.beta[j] * if (code >> j) & 1 != 0 { 1.0 } else { -1.0 })
+                .sum::<f32>();
+        assert!(
+            (fit - cent[code]).abs() < 0.2 * cent[15],
+            "code {code}: fit {fit} level {}",
+            cent[code]
+        );
     }
 }
 
@@ -969,7 +1130,10 @@ fn exact4_kernels_match_a_dimension_by_dimension_sum() {
         for (i, l) in levels.iter_mut().enumerate() {
             *l = (i as i32 * 17 - 127) as i8;
         }
-        let per_dim: Vec<i8> = (0..dim).map(|d| ((d * 37 + 11) % 255) as i32 - 127).map(|x| x as i8).collect();
+        let per_dim: Vec<i8> = (0..dim)
+            .map(|d| ((d * 37 + 11) % 255) as i32 - 127)
+            .map(|x| x as i8)
+            .collect();
         let mut weights = vec![0i8; dim];
         let mut wsum = 0i32;
         for d in 0..dim {
@@ -977,7 +1141,14 @@ fn exact4_kernels_match_a_dimension_by_dimension_sum() {
             weights[(g / 4) * 8 + g % 4 + if d % 2 == 0 { 4 } else { 0 }] = per_dim[d];
             wsum += per_dim[d] as i32;
         }
-        let pd = QueryPermuteDot { levels, levels2: [0; 16], weights, zero: -128 * wsum, scale: 1.0, bias: 0.0 };
+        let pd = QueryPermuteDot {
+            levels,
+            levels2: [0; 16],
+            weights,
+            zero: -128 * wsum,
+            scale: 1.0,
+            bias: 0.0,
+        };
         let e = Exact4::new(&pd, dim);
         for v in [0usize, 1, 31, 32, 69] {
             // High nibble of a code byte is the even dim, low the odd.
@@ -988,8 +1159,16 @@ fn exact4_kernels_match_a_dimension_by_dimension_sum() {
                     per_dim[d] as i32 * levels[code as usize] as i32
                 })
                 .sum();
-            assert_eq!(exact4_sum_scalar(&e, &sign, &low, nsg, v), want, "scalar dim={dim} v={v}");
-            assert_eq!(exact4_sum(&e, &sign, &low, nsg, v), want, "kernel dim={dim} v={v}");
+            assert_eq!(
+                exact4_sum_scalar(&e, &sign, &low, nsg, v),
+                want,
+                "scalar dim={dim} v={v}"
+            );
+            assert_eq!(
+                exact4_sum(&e, &sign, &low, nsg, v),
+                want,
+                "kernel dim={dim} v={v}"
+            );
         }
     }
 }
@@ -1008,7 +1187,11 @@ fn four_bit_shortlist_covering_the_index_reproduces_the_exact_scan() {
     assert!(is_planes(&ix) && !is_planes(&base));
     for k in [1usize, 10, 100, 500] {
         assert_eq!(rows(&ix, &q, k), rows(&base, &q, k), "batched k={k}");
-        assert_eq!(rows(&ix, &q[..DIM], k), rows(&base, &q[..DIM], k), "single k={k}");
+        assert_eq!(
+            rows(&ix, &q[..DIM], k),
+            rows(&base, &q[..DIM], k),
+            "single k={k}"
+        );
     }
 }
 
@@ -1048,9 +1231,16 @@ fn a_query_whose_seed_runs_short_is_rescanned() {
     // what is checked is that the rescan produced a full, exact-scored
     // result with the copies first — not the exact scan's id set.
     let all = base.search(dup, n);
-    let exact: std::collections::HashMap<i64, u32> =
-        all.indices.iter().zip(&all.scores).map(|(&i, &s)| (i, s.to_bits())).collect();
-    for (what, got) in [("batched", rows(&ix, &q, 10).remove(0)), ("alone", rows(&ix, dup, 10).remove(0))] {
+    let exact: std::collections::HashMap<i64, u32> = all
+        .indices
+        .iter()
+        .zip(&all.scores)
+        .map(|(&i, &s)| (i, s.to_bits()))
+        .collect();
+    for (what, got) in [
+        ("batched", rows(&ix, &q, 10).remove(0)),
+        ("alone", rows(&ix, dup, 10).remove(0)),
+    ] {
         assert_eq!(got.len(), 10, "{what}");
         let mut ids: Vec<i64> = got.iter().map(|g| g.0).collect();
         ids.sort_unstable();
@@ -1058,10 +1248,19 @@ fn a_query_whose_seed_runs_short_is_rescanned() {
         assert_eq!(ids.len(), 10, "{what}: ids repeat: {got:?}");
         for (j, &(id, bits)) in got.iter().enumerate() {
             assert!(id >= 0 && (id as usize) < n, "{what}: id {id} at {j}");
-            assert_eq!(exact[&id], bits, "{what}: id {id} at {j}: score is not the exact scan's");
-            assert!(j == 0 || f32::from_bits(got[j - 1].1) >= f32::from_bits(bits), "{what}: out of order");
+            assert_eq!(
+                exact[&id], bits,
+                "{what}: id {id} at {j}: score is not the exact scan's"
+            );
+            assert!(
+                j == 0 || f32::from_bits(got[j - 1].1) >= f32::from_bits(bits),
+                "{what}: out of order"
+            );
             if j < 8 {
-                assert!((v0..v0 + 8).contains(&(id as usize)), "{what}: a copy is not in the top eight: {got:?}");
+                assert!(
+                    (v0..v0 + 8).contains(&(id as usize)),
+                    "{what}: a copy is not in the top eight: {got:?}"
+                );
             }
         }
     }
@@ -1088,14 +1287,28 @@ fn four_bit_planes_search_returns_exact_scores() {
         for qi in 0..nq {
             let one = &q[qi * DIM..(qi + 1) * DIM];
             let all = base.search(one, n);
-            let exact: std::collections::HashMap<i64, u32> =
-                all.indices.iter().zip(&all.scores).map(|(&i, &s)| (i, s.to_bits())).collect();
-            let got = if single { rows(&ix, one, k).remove(0) } else { rows(&ix, &q, k).remove(qi) };
+            let exact: std::collections::HashMap<i64, u32> = all
+                .indices
+                .iter()
+                .zip(&all.scores)
+                .map(|(&i, &s)| (i, s.to_bits()))
+                .collect();
+            let got = if single {
+                rows(&ix, one, k).remove(0)
+            } else {
+                rows(&ix, &q, k).remove(qi)
+            };
             assert_eq!(got.len(), k);
             assert_eq!(got[0].0, all.indices[0], "n={n} q={qi}: best match differs");
             for (j, &(id, bits)) in got.iter().enumerate() {
-                assert_eq!(exact[&id], bits, "n={n} q={qi} id={id}: score is not the exact scan's");
-                assert!(j == 0 || f32::from_bits(got[j - 1].1) >= f32::from_bits(bits), "out of order");
+                assert_eq!(
+                    exact[&id], bits,
+                    "n={n} q={qi} id={id}: score is not the exact scan's"
+                );
+                assert!(
+                    j == 0 || f32::from_bits(got[j - 1].1) >= f32::from_bits(bits),
+                    "out of order"
+                );
             }
         }
     }
@@ -1146,7 +1359,10 @@ fn four_bit_mutations_and_bytes_keep_the_layouts_in_step() {
     assert_eq!(image(&grown), classic(|| image(&full)));
     // The cache holds the classic cache's bytes.
     let c = grown.blocked.get().unwrap();
-    assert_eq!(c.data.len() + c.low.len(), full.blocked.get().unwrap().data.len() - (320 - 300) * (DIM / 2) + (320 - 300) * (DIM / 8));
+    assert_eq!(
+        c.data.len() + c.low.len(),
+        full.blocked.get().unwrap().data.len() - (320 - 300) * (DIM / 2) + (320 - 300) * (DIM / 8)
+    );
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -1162,7 +1378,12 @@ fn table_sums_match_a_lookup_at_a_time() {
             .map(|&b| b & 127)
             .collect();
         let n_rows = 70usize;
-        let low: Vec<u8> = packed_rows(n_rows, 64 * 4, 203).iter().cycle().take(n_rows * nsg).copied().collect();
+        let low: Vec<u8> = packed_rows(n_rows, 64 * 4, 203)
+            .iter()
+            .cycle()
+            .take(n_rows * nsg)
+            .copied()
+            .collect();
         for count in [1usize, 15, 16, 17, 32] {
             let rows: Vec<usize> = (0..count).map(|i| ((i * 13 + 5) % n_rows) * nsg).collect();
             let mut out = [0u32; 32];
@@ -1173,7 +1394,8 @@ fn table_sums_match_a_lookup_at_a_time() {
                 let want: u32 = (0..nsg)
                     .map(|g| {
                         let b = low[off + g];
-                        t[g * 32 + (b >> 4) as usize] as u32 + t[g * 32 + 16 + (b & 15) as usize] as u32
+                        t[g * 32 + (b >> 4) as usize] as u32
+                            + t[g * 32 + 16 + (b & 15) as usize] as u32
                     })
                     .sum();
                 assert_eq!(out[i], want, "nsg={nsg} count={count} row {i}");
@@ -1192,7 +1414,10 @@ fn four_bit_layout_holds_the_same_bytes_per_vector() {
     let data = unit_vectors(40_000, DIM, 151);
     let cache_bytes = |ix: &TurboQuantIndex| {
         let c = ix.blocked.get().expect("cache");
-        (c.data.len() + c.low.len(), c.data.capacity() + c.low.capacity())
+        (
+            c.data.len() + c.low.len(),
+            c.data.capacity() + c.low.capacity(),
+        )
     };
     let grow = |ix: &mut TurboQuantIndex| {
         for chunk in data[8_000 * DIM..].chunks(1_000 * DIM) {
@@ -1267,12 +1492,25 @@ fn a_calibrated_planes_search_on_bunched_data_returns_exact_scores() {
                 let got = ix.search(&q, k);
                 for qi in 0..nq {
                     let exact: std::collections::HashMap<i64, u32> = (0..all.k)
-                        .map(|j| (all.indices[qi * all.k + j], all.scores[qi * all.k + j].to_bits()))
+                        .map(|j| {
+                            (
+                                all.indices[qi * all.k + j],
+                                all.scores[qi * all.k + j].to_bits(),
+                            )
+                        })
                         .collect();
-                    assert_eq!(got.indices[qi * k], all.indices[qi * all.k], "{bits}-bit {what} q={qi} k={k}: best match");
+                    assert_eq!(
+                        got.indices[qi * k],
+                        all.indices[qi * all.k],
+                        "{bits}-bit {what} q={qi} k={k}: best match"
+                    );
                     for j in 0..k {
                         let id = got.indices[qi * k + j];
-                        assert_eq!(exact[&id], got.scores[qi * k + j].to_bits(), "{bits}-bit {what} q={qi} k={k} id={id}: not the exact score");
+                        assert_eq!(
+                            exact[&id],
+                            got.scores[qi * k + j].to_bits(),
+                            "{bits}-bit {what} q={qi} k={k} id={id}: not the exact score"
+                        );
                     }
                 }
             }

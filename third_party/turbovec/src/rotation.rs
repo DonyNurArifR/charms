@@ -80,8 +80,8 @@ pub const K: usize = 2;
 /// unpinned seed-expansion algorithm. The golden-bytes tests in
 /// `tests/rotation_determinism.rs` pin the resulting stream.
 const ROTATION_SEED: [u8; 32] = [
-    164, 143, 161, 123, 88, 50, 61, 10, 234, 184, 161, 204, 105, 1, 20, 184, 43, 140, 200,
-    117, 24, 180, 247, 84, 141, 68, 110, 161, 228, 223, 32, 242,
+    164, 143, 161, 123, 88, 50, 61, 10, 234, 184, 161, 204, 105, 1, 20, 184, 43, 140, 200, 117, 24,
+    180, 247, 84, 141, 68, 110, 161, 228, 223, 32, 242,
 ];
 
 /// Largest power-of-two divisor of `dim`.
@@ -139,7 +139,10 @@ impl Rotation {
     /// a `dim` the index types would have rejected means the caller
     /// bypassed that validation, so it aborts rather than reporting.
     pub fn new(dim: usize) -> Self {
-        assert!(dim > 0 && dim % 8 == 0, "rotation dim must be a positive multiple of 8");
+        assert!(
+            dim > 0 && dim % 8 == 0,
+            "rotation dim must be a positive multiple of 8"
+        );
         // Bound `dim` here, not just at the index types. This module is
         // public, so `Rotation::new` is reachable without going through
         // `TurboQuantIndex` (which enforces the same bound) — and past
@@ -183,7 +186,14 @@ impl Rotation {
             signs1_pre[p as usize] = signs[1][i];
         }
 
-        Self { dim, block, inv_sqrt_block, signs, perms, signs1_pre }
+        Self {
+            dim,
+            block,
+            inv_sqrt_block,
+            signs,
+            perms,
+            signs1_pre,
+        }
     }
 
     /// Vector dimensionality this rotation is built for.
@@ -215,16 +225,22 @@ impl Rotation {
     /// intermediate row never has to be materialized.
     ///
     /// Panics if any of `src`, `dst`, or `scratch` is not `dim` long.
-    pub fn apply_scaled_into(
-        &self,
-        src: &[f32],
-        inv: f32,
-        dst: &mut [f32],
-        scratch: &mut [f32],
-    ) {
-        assert_eq!(src.len(), self.dim, "rotation input row must have length dim");
-        assert_eq!(dst.len(), self.dim, "rotation output row must have length dim");
-        assert_eq!(scratch.len(), self.dim, "rotation scratch must have length dim");
+    pub fn apply_scaled_into(&self, src: &[f32], inv: f32, dst: &mut [f32], scratch: &mut [f32]) {
+        assert_eq!(
+            src.len(),
+            self.dim,
+            "rotation input row must have length dim"
+        );
+        assert_eq!(
+            dst.len(),
+            self.dim,
+            "rotation output row must have length dim"
+        );
+        assert_eq!(
+            scratch.len(),
+            self.dim,
+            "rotation scratch must have length dim"
+        );
         let dim = self.dim;
         let block = self.block;
 
@@ -263,8 +279,16 @@ impl Rotation {
     ///
     /// Panics if `row.len() != dim` or `scratch.len() != dim`.
     pub fn apply_with_scratch(&self, row: &mut [f32], scratch: &mut [f32]) {
-        assert_eq!(row.len(), self.dim, "rotation input row must have length dim");
-        assert_eq!(scratch.len(), self.dim, "rotation scratch must have length dim");
+        assert_eq!(
+            row.len(),
+            self.dim,
+            "rotation input row must have length dim"
+        );
+        assert_eq!(
+            scratch.len(),
+            self.dim,
+            "rotation scratch must have length dim"
+        );
         let dim = self.dim;
         let block = self.block;
 
@@ -276,7 +300,6 @@ impl Rotation {
         let (mut input, mut output): (&mut [f32], &mut [f32]) = (row, scratch);
 
         for round in 0..K {
-
             // 1. Global permutation FIRST, with the sign flip fused into
             //    the gather (`out[i] = in[perm[i]] * sign[i]` — the same
             //    multiply the separate pass performed, so values are
@@ -350,9 +373,21 @@ fn permute_gather<const MODE: usize>(
     // length mismatch is an out-of-bounds read in release, which is
     // exactly the build where a `debug_assert` is absent. Three integer
     // compares against work that is O(dim) gathers.
-    assert_eq!(src.len(), dst.len(), "permute_gather: src length must equal dst");
-    assert_eq!(perm.len(), dst.len(), "permute_gather: perm length must equal dst");
-    assert_eq!(signs.len(), dst.len(), "permute_gather: signs length must equal dst");
+    assert_eq!(
+        src.len(),
+        dst.len(),
+        "permute_gather: src length must equal dst"
+    );
+    assert_eq!(
+        perm.len(),
+        dst.len(),
+        "permute_gather: perm length must equal dst"
+    );
+    assert_eq!(
+        signs.len(),
+        dst.len(),
+        "permute_gather: signs length must equal dst"
+    );
     #[cfg(target_arch = "x86_64")]
     {
         // Hardware gather replaces the per-element load-index/load-value
@@ -508,20 +543,20 @@ fn wht_block(blk: &mut [f32], block: usize, inv_sqrt_block: f32) {
             let ab = vld2q_f32(p.add(j));
             let s1 = vaddq_f32(ab.0, ab.1); // sums at even slots
             let d1 = vsubq_f32(ab.0, ab.1); // diffs at odd slots
-            // After len=1 the block is [s0 d0 s1 d1 s2 d2 s3 d3] in
-            // memory order; len=2 pairs slots (k, k+2):
-            //   (s0,d0) with (s1,d1) and (s2,d2) with (s3,d3).
-            // s1/d1 registers hold [s0 s1 s2 s3] / [d0 d1 d2 d3].
-            // len=2 pairs slot k with k+2, i.e. (s0,d0) with (s1,d1)
-            // and (s2,d2) with (s3,d3). Interleave the s/d registers so
-            // each len=2 operand pair sits in matching lanes:
+                                            // After len=1 the block is [s0 d0 s1 d1 s2 d2 s3 d3] in
+                                            // memory order; len=2 pairs slots (k, k+2):
+                                            //   (s0,d0) with (s1,d1) and (s2,d2) with (s3,d3).
+                                            // s1/d1 registers hold [s0 s1 s2 s3] / [d0 d1 d2 d3].
+                                            // len=2 pairs slot k with k+2, i.e. (s0,d0) with (s1,d1)
+                                            // and (s2,d2) with (s3,d3). Interleave the s/d registers so
+                                            // each len=2 operand pair sits in matching lanes:
             let s_even = vtrn1q_f32(s1, d1); // [s0 d0 s2 d2]
-            let s_odd  = vtrn2q_f32(s1, d1); // [s1 d1 s3 d3]
-            let sum2 = vaddq_f32(s_even, s_odd);  // [s0+s1 d0+d1 s2+s3 d2+d3]
-            let dif2 = vsubq_f32(s_even, s_odd);  // [s0-s1 d0-d1 s2-s3 d2-d3]
-            // Memory order after len=2 stage:
-            //   j..j+4  = [s0+s1, d0+d1, s0-s1, d0-d1]
-            //   j+4..j+8= [s2+s3, d2+d3, s2-s3, d2-d3]
+            let s_odd = vtrn2q_f32(s1, d1); // [s1 d1 s3 d3]
+            let sum2 = vaddq_f32(s_even, s_odd); // [s0+s1 d0+d1 s2+s3 d2+d3]
+            let dif2 = vsubq_f32(s_even, s_odd); // [s0-s1 d0-d1 s2-s3 d2-d3]
+                                                 // Memory order after len=2 stage:
+                                                 //   j..j+4  = [s0+s1, d0+d1, s0-s1, d0-d1]
+                                                 //   j+4..j+8= [s2+s3, d2+d3, s2-s3, d2-d3]
             let out0 = vcombine_f32(vget_low_f32(sum2), vget_low_f32(dif2));
             let out1 = vcombine_f32(vget_high_f32(sum2), vget_high_f32(dif2));
             vst1q_f32(p.add(j), out0);
@@ -637,8 +672,7 @@ fn wht_block(blk: &mut [f32], block: usize, inv_sqrt_block: f32) {
     // butterflies within a stage touch disjoint elements, so results are
     // bit-identical to the scalar loop (the same property the NEON path
     // relies on). is_x86_feature_detected caches after the first call.
-    if std::arch::is_x86_feature_detected!("avx512f")
-        && std::arch::is_x86_feature_detected!("avx2")
+    if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("avx2")
     {
         unsafe { wht_block_avx512(blk, block, inv_sqrt_block) }
     } else if std::arch::is_x86_feature_detected!("avx2") {
@@ -676,24 +710,15 @@ unsafe fn wht_block_avx2(blk: &mut [f32], block: usize, inv_sqrt_block: f32) {
         // len=1: pairs (0,1) (2,3) (4,5) (6,7).
         let a = _mm256_shuffle_ps::<0b10_10_00_00>(v, v);
         let b = _mm256_shuffle_ps::<0b11_11_01_01>(v, v);
-        let r1 = _mm256_blend_ps::<0b1010_1010>(
-            _mm256_add_ps(a, b),
-            _mm256_sub_ps(a, b),
-        );
+        let r1 = _mm256_blend_ps::<0b1010_1010>(_mm256_add_ps(a, b), _mm256_sub_ps(a, b));
         // len=2: pairs (0,2) (1,3) (4,6) (5,7).
         let a = _mm256_shuffle_ps::<0b01_00_01_00>(r1, r1);
         let b = _mm256_shuffle_ps::<0b11_10_11_10>(r1, r1);
-        let r2 = _mm256_blend_ps::<0b1100_1100>(
-            _mm256_add_ps(a, b),
-            _mm256_sub_ps(a, b),
-        );
+        let r2 = _mm256_blend_ps::<0b1100_1100>(_mm256_add_ps(a, b), _mm256_sub_ps(a, b));
         // len=4: pairs (k, k+4) — across the two 128-bit halves.
         let a = _mm256_permute2f128_ps::<0x00>(r2, r2);
         let b = _mm256_permute2f128_ps::<0x11>(r2, r2);
-        let r4 = _mm256_blend_ps::<0b1111_0000>(
-            _mm256_add_ps(a, b),
-            _mm256_sub_ps(a, b),
-        );
+        let r4 = _mm256_blend_ps::<0b1111_0000>(_mm256_add_ps(a, b), _mm256_sub_ps(a, b));
         _mm256_storeu_ps(p.add(j), r4);
         j += 8;
     }
@@ -1025,9 +1050,7 @@ pub(crate) mod tests {
                 "avx512f" => std::arch::is_x86_feature_detected!("avx512f"),
                 "avx512bw" => std::arch::is_x86_feature_detected!("avx512bw"),
                 "avx512vbmi" => std::arch::is_x86_feature_detected!("avx512vbmi"),
-                other => panic!(
-                    "TURBOVEC_REQUIRE_SIMD lists unknown feature {other:?}"
-                ),
+                other => panic!("TURBOVEC_REQUIRE_SIMD lists unknown feature {other:?}"),
             };
             assert!(
                 present,
@@ -1063,7 +1086,9 @@ pub(crate) mod tests {
         // Up to MAX_DIM's largest block (16384), not just 1024: the
         // radix-8/4/2 stage scheduler picks a different tail per regime
         // and the wider blocks were previously only hand-checked.
-        for block in [8usize, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384] {
+        for block in [
+            8usize, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384,
+        ] {
             let inv = 1.0 / (block as f32).sqrt();
             // Deterministic pseudo-random input.
             let mut x = 0x9E3779B97F4A7C15u64;
@@ -1144,10 +1169,12 @@ pub(crate) mod tests {
                 x ^= x << 17;
                 x
             };
-            let src: Vec<f32> =
-                (0..dim).map(|_| (next() as f64 / u64::MAX as f64) as f32 - 0.5).collect();
-            let signs: Vec<f32> =
-                (0..dim).map(|_| if next() & 1 == 1 { -1.0 } else { 1.0 }).collect();
+            let src: Vec<f32> = (0..dim)
+                .map(|_| (next() as f64 / u64::MAX as f64) as f32 - 0.5)
+                .collect();
+            let signs: Vec<f32> = (0..dim)
+                .map(|_| if next() & 1 == 1 { -1.0 } else { 1.0 })
+                .collect();
             // A real permutation, so the gather covers every source slot.
             let mut rng = ChaCha8Rng::from_seed(ROTATION_SEED);
             let perm = fisher_yates(dim, &mut rng);
@@ -1160,9 +1187,13 @@ pub(crate) mod tests {
 
                     let mut got = vec![0.0f32; dim];
                     permute_gather::<$mode>(&src, &perm, &signs, inv, &mut got);
-                    assert_eq!(got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                               expect.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                               "dim {} mode {} dispatch", dim, $mode);
+                    assert_eq!(
+                        got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                        expect.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                        "dim {} mode {} dispatch",
+                        dim,
+                        $mode
+                    );
                     #[cfg(target_arch = "x86_64")]
                     {
                         if std::arch::is_x86_feature_detected!("avx2") {
@@ -1170,9 +1201,13 @@ pub(crate) mod tests {
                             unsafe {
                                 permute_gather_avx2::<$mode>(&src, &perm, &signs, inv, &mut g)
                             };
-                            assert_eq!(g.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                                       expect.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                                       "dim {} mode {} avx2", dim, $mode);
+                            assert_eq!(
+                                g.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                                expect.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                                "dim {} mode {} avx2",
+                                dim,
+                                $mode
+                            );
                         }
                         if std::arch::is_x86_feature_detected!("avx512f")
                             && std::arch::is_x86_feature_detected!("avx2")
@@ -1181,9 +1216,13 @@ pub(crate) mod tests {
                             unsafe {
                                 permute_gather_avx512::<$mode>(&src, &perm, &signs, inv, &mut g)
                             };
-                            assert_eq!(g.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                                       expect.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                                       "dim {} mode {} avx512", dim, $mode);
+                            assert_eq!(
+                                g.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                                expect.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                                "dim {} mode {} avx512",
+                                dim,
+                                $mode
+                            );
                         }
                     }
                 }};
@@ -1203,7 +1242,9 @@ pub(crate) mod tests {
         row[0] = 1.0;
         rot.apply(&mut row);
         // Frozen fingerprint: bit-pattern XOR-fold and first four lanes.
-        let fold = row.iter().fold(0u32, |acc, v| acc.rotate_left(1) ^ v.to_bits());
+        let fold = row
+            .iter()
+            .fold(0u32, |acc, v| acc.rotate_left(1) ^ v.to_bits());
         let head: Vec<u32> = row[..4].iter().map(|v| v.to_bits()).collect();
         assert_eq!(
             (fold, head[0], head[1], head[2], head[3]),

@@ -46,9 +46,9 @@
 
 use std::fs::File;
 use std::io::{self};
+use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::Mutex;
-use std::path::{Path, PathBuf};
 
 const TV_MAGIC: &[u8; 4] = b"TVPI";
 const TVIM_MAGIC: &[u8; 4] = b"TVIM";
@@ -62,16 +62,6 @@ pub enum Durability {
     /// Temp file + atomic rename, no `fsync`.
     Fast,
 }
-
-
-
-
-
-
-
-
-
-
 
 /// The error a pre-v7 file gets on every load entry point.
 ///
@@ -118,25 +108,6 @@ pub(crate) fn legacy_format_error(path: &Path) -> io::Error {
         format!("{} {detail}.", path.display()),
     )
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /// Process-wide counter distinguishing concurrent saves to the same
 /// path from one process: `.tmp.{pid}` alone would interleave two
@@ -502,20 +473,6 @@ pub(crate) fn sync_parent_dir_after_commit(path: &Path) {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /// Calibration bounds that keep the query transform finite.
 ///
 /// Both are derived from the real transform in `search::calibrate_queries`
@@ -569,10 +526,7 @@ pub(crate) const MAX_VECTOR_SCALE: f32 = 1e22;
 /// zero/negative/non-finite value — which a bare is_finite() check
 /// would not fully catch — silently turns every query's scores into
 /// NaN/Inf.
-pub(crate) fn validate_calibration(
-    tqplus_shift: &[f32],
-    tqplus_scale: &[f32],
-) -> io::Result<()> {
+pub(crate) fn validate_calibration(tqplus_shift: &[f32], tqplus_scale: &[f32]) -> io::Result<()> {
     if let Some((i, &v)) = tqplus_shift
         .iter()
         .enumerate()
@@ -608,13 +562,6 @@ pub(crate) fn validate_calibration(
     Ok(())
 }
 
-
-
-
-
-
-
-
 #[cfg(unix)]
 pub(crate) fn read_exact_at(f: &File, buf: &mut [u8], off: u64) -> io::Result<()> {
     use std::os::unix::fs::FileExt;
@@ -637,15 +584,16 @@ pub(crate) fn read_exact_at(f: &File, mut buf: &mut [u8], mut off: u64) -> io::R
     while !buf.is_empty() {
         let n = f.seek_read(buf, off)?;
         if n == 0 {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "truncated file"));
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "truncated file",
+            ));
         }
         buf = &mut buf[n..];
         off += n as u64;
     }
     Ok(())
 }
-
-
 
 #[cfg(test)]
 mod rename_retry_tests {
@@ -696,10 +644,15 @@ mod tmp_protocol_tests {
         let p = Path::new("/some/dir/index.tv");
         let a = tmp_sibling(p, 0xdeadbeef);
         let b = tmp_sibling(p, 0xdeadbeef);
-        assert_ne!(a, b, "process-wide counter must distinguish same-rand names");
+        assert_ne!(
+            a, b,
+            "process-wide counter must distinguish same-rand names"
+        );
         let name = a.file_name().unwrap().to_str().unwrap();
         assert!(name.starts_with("index.tv.tmp."));
-        assert!(is_our_tmp_suffix(name.strip_prefix("index.tv.tmp.").unwrap()));
+        assert!(is_our_tmp_suffix(
+            name.strip_prefix("index.tv.tmp.").unwrap()
+        ));
     }
 
     #[test]
@@ -714,7 +667,12 @@ mod tmp_protocol_tests {
         assert!(name.contains(".tmp."));
         // Short names are passed through untruncated.
         let short = tmp_sibling(Path::new("a.tv"), 1);
-        assert!(short.file_name().unwrap().to_str().unwrap().starts_with("a.tv.tmp."));
+        assert!(short
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("a.tv.tmp."));
     }
 
     #[test]
@@ -785,7 +743,10 @@ mod tmp_protocol_tests {
         // A real destination is still swept.
         let real = dir.join("index.tvim");
         sweep_stale_tmps(&real);
-        assert!(!claim_first_sweep(&real), "a real destination is swept and memoized");
+        assert!(
+            !claim_first_sweep(&real),
+            "a real destination is swept and memoized"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -800,7 +761,10 @@ mod tmp_protocol_tests {
         let dest = dir.join("index.tv");
         assert!(claim_first_sweep(&dest), "first save sweeps");
         assert!(!claim_first_sweep(&dest), "later saves skip the scan");
-        assert!(claim_first_sweep(&dir.join("other.tv")), "a new destination sweeps");
+        assert!(
+            claim_first_sweep(&dir.join("other.tv")),
+            "a new destination sweeps"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -828,15 +792,20 @@ mod tmp_protocol_tests {
         }
         sweep_stale_tmps(&dest);
         assert!(!stale.exists(), "stale matching temp must be swept");
-        assert!(!stale_legacy.exists(), "stale legacy-pattern temp must be swept");
-        assert!(fresh.exists(), "fresh temp (possible live writer) must survive");
+        assert!(
+            !stale_legacy.exists(),
+            "stale legacy-pattern temp must be swept"
+        );
+        assert!(
+            fresh.exists(),
+            "fresh temp (possible live writer) must survive"
+        );
         assert!(other.exists(), "another destination's temp must survive");
         assert!(non_pattern.exists(), "non-matching name must survive");
         assert!(dest.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
-
 
 #[cfg(test)]
 mod fork_safety_tests {
@@ -886,5 +855,3 @@ mod fork_safety_tests {
         );
     }
 }
-
-

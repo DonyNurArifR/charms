@@ -110,7 +110,10 @@ pub fn single_query_parallelizes(n_vectors: usize) -> bool {
 pub fn single_query_parallelizes_masked(n_vectors: usize, mask: Option<&[bool]>) -> bool {
     let allowed = match mask {
         None => n_vectors.div_ceil(crate::BLOCK),
-        Some(m) => m.chunks(crate::BLOCK).filter(|c| c.iter().any(|&b| b)).count(),
+        Some(m) => m
+            .chunks(crate::BLOCK)
+            .filter(|c| c.iter().any(|&b| b))
+            .count(),
     };
     allowed >= SINGLE_QUERY_PARALLEL_MIN_BLOCKS
 }
@@ -151,7 +154,6 @@ fn single_query_workers(mask: Option<&[u64]>, n_blocks: usize) -> usize {
 /// Hoisted from the two per-architecture dispatch bodies so the two
 /// constants can be related in one place instead of drifting apart.
 pub(crate) const MIN_TILE_BLOCKS: usize = 1024;
-
 
 /// Whether the block axis must not be split at all, whatever the size.
 ///
@@ -315,7 +317,9 @@ fn buffered_select(pairs: &mut Vec<(f32, u64)>, k: usize) {
     let keep = (k / 2).max(1);
     if pairs.len() > keep {
         pairs.select_nth_unstable_by(keep - 1, |a, b| {
-            b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(&b.1))
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.cmp(&b.1))
         });
         pairs.truncate(keep);
     }
@@ -325,10 +329,15 @@ fn buffered_select(pairs: &mut Vec<(f32, u64)>, k: usize) {
 #[inline(never)]
 fn compact_half(hs: &mut [f32], hi: &mut [u64], k: usize) -> f32 {
     let keep = (k / 2).max(1);
-    let mut pairs: Vec<(f32, u64)> =
-        hs[..k].iter().copied().zip(hi[..k].iter().copied()).collect();
+    let mut pairs: Vec<(f32, u64)> = hs[..k]
+        .iter()
+        .copied()
+        .zip(hi[..k].iter().copied())
+        .collect();
     pairs.select_nth_unstable_by(keep - 1, |a, b| {
-        b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(&b.1))
+        b.0.partial_cmp(&a.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.1.cmp(&b.1))
     });
     for (j, p) in pairs[..keep].iter().enumerate() {
         hs[j] = p.0;
@@ -484,16 +493,34 @@ pub(crate) unsafe fn score_2bit_block_vm8_neon(
     unsafe fn groups_of(p: *const u8) -> [uint8x16_t; 8] {
         let r: [uint8x16_t; 8] = std::array::from_fn(|i| vld1q_u8(p.add(i * 16)));
         let t = [
-            vuzp1q_u8(r[0], r[1]), vuzp1q_u8(r[2], r[3]), vuzp1q_u8(r[4], r[5]), vuzp1q_u8(r[6], r[7]),
-            vuzp2q_u8(r[0], r[1]), vuzp2q_u8(r[2], r[3]), vuzp2q_u8(r[4], r[5]), vuzp2q_u8(r[6], r[7]),
+            vuzp1q_u8(r[0], r[1]),
+            vuzp1q_u8(r[2], r[3]),
+            vuzp1q_u8(r[4], r[5]),
+            vuzp1q_u8(r[6], r[7]),
+            vuzp2q_u8(r[0], r[1]),
+            vuzp2q_u8(r[2], r[3]),
+            vuzp2q_u8(r[4], r[5]),
+            vuzp2q_u8(r[6], r[7]),
         ];
         let u = [
-            vuzp1q_u8(t[0], t[1]), vuzp1q_u8(t[2], t[3]), vuzp2q_u8(t[0], t[1]), vuzp2q_u8(t[2], t[3]),
-            vuzp1q_u8(t[4], t[5]), vuzp1q_u8(t[6], t[7]), vuzp2q_u8(t[4], t[5]), vuzp2q_u8(t[6], t[7]),
+            vuzp1q_u8(t[0], t[1]),
+            vuzp1q_u8(t[2], t[3]),
+            vuzp2q_u8(t[0], t[1]),
+            vuzp2q_u8(t[2], t[3]),
+            vuzp1q_u8(t[4], t[5]),
+            vuzp1q_u8(t[6], t[7]),
+            vuzp2q_u8(t[4], t[5]),
+            vuzp2q_u8(t[6], t[7]),
         ];
         [
-            vuzp1q_u8(u[0], u[1]), vuzp1q_u8(u[4], u[5]), vuzp1q_u8(u[2], u[3]), vuzp1q_u8(u[6], u[7]),
-            vuzp2q_u8(u[0], u[1]), vuzp2q_u8(u[4], u[5]), vuzp2q_u8(u[2], u[3]), vuzp2q_u8(u[6], u[7]),
+            vuzp1q_u8(u[0], u[1]),
+            vuzp1q_u8(u[4], u[5]),
+            vuzp1q_u8(u[2], u[3]),
+            vuzp1q_u8(u[6], u[7]),
+            vuzp2q_u8(u[0], u[1]),
+            vuzp2q_u8(u[4], u[5]),
+            vuzp2q_u8(u[2], u[3]),
+            vuzp2q_u8(u[6], u[7]),
         ]
     }
 
@@ -505,8 +532,14 @@ pub(crate) unsafe fn score_2bit_block_vm8_neon(
             let lut_hi = vld1q_u8(lp);
             let lut_lo = vld1q_u8(lp.add(16));
             let (c0, c1) = (ga[j], gb[j]);
-            let s0 = vaddq_u8(vqtbl1q_u8(lut_lo, vandq_u8(c0, mask)), vqtbl1q_u8(lut_hi, vshrq_n_u8(c0, 4)));
-            let s1 = vaddq_u8(vqtbl1q_u8(lut_lo, vandq_u8(c1, mask)), vqtbl1q_u8(lut_hi, vshrq_n_u8(c1, 4)));
+            let s0 = vaddq_u8(
+                vqtbl1q_u8(lut_lo, vandq_u8(c0, mask)),
+                vqtbl1q_u8(lut_hi, vshrq_n_u8(c0, 4)),
+            );
+            let s1 = vaddq_u8(
+                vqtbl1q_u8(lut_lo, vandq_u8(c1, mask)),
+                vqtbl1q_u8(lut_hi, vshrq_n_u8(c1, 4)),
+            );
             accum[0] = vaddw_u8(accum[0], vget_low_u8(s0));
             accum[1] = vaddw_u8(accum[1], vget_high_u8(s0));
             accum[2] = vaddw_u8(accum[2], vget_low_u8(s1));
@@ -568,8 +601,16 @@ pub(crate) unsafe fn score_4bit_block_neon(
     out: &mut [f32; BLOCK],
 ) {
     score_lut_block_neon::<false>(
-        blocked_codes, uint8_luts, block_offset, n_byte_groups, scale, bias, vec_scales,
-        base_vec, n_vectors, out,
+        blocked_codes,
+        uint8_luts,
+        block_offset,
+        n_byte_groups,
+        scale,
+        bias,
+        vec_scales,
+        base_vec,
+        n_vectors,
+        out,
     )
 }
 
@@ -595,8 +636,16 @@ pub(crate) unsafe fn score_sign_block_neon(
     out: &mut [f32; BLOCK],
 ) {
     score_lut_block_neon::<true>(
-        blocked_codes, uint8_luts, block_offset, n_byte_groups, scale, bias, vec_scales,
-        base_vec, n_vectors, out,
+        blocked_codes,
+        uint8_luts,
+        block_offset,
+        n_byte_groups,
+        scale,
+        bias,
+        vec_scales,
+        base_vec,
+        n_vectors,
+        out,
     )
 }
 
@@ -648,8 +697,14 @@ unsafe fn score_lut_block_neon<const DEFER: bool>(
                     let lut_lo = vld1q_u8(lp.add(j * 32 + 16));
                     let c0 = vld1q_u8(cp.add(j * BLOCK));
                     let c1 = vld1q_u8(cp.add(j * BLOCK + 16));
-                    let s0 = vaddq_u8(vqtbl1q_u8(lut_lo, vandq_u8(c0, mask)), vqtbl1q_u8(lut_hi, vshrq_n_u8(c0, 4)));
-                    let s1 = vaddq_u8(vqtbl1q_u8(lut_lo, vandq_u8(c1, mask)), vqtbl1q_u8(lut_hi, vshrq_n_u8(c1, 4)));
+                    let s0 = vaddq_u8(
+                        vqtbl1q_u8(lut_lo, vandq_u8(c0, mask)),
+                        vqtbl1q_u8(lut_hi, vshrq_n_u8(c0, 4)),
+                    );
+                    let s1 = vaddq_u8(
+                        vqtbl1q_u8(lut_lo, vandq_u8(c1, mask)),
+                        vqtbl1q_u8(lut_hi, vshrq_n_u8(c1, 4)),
+                    );
                     t0 = if j == 0 { s0 } else { vaddq_u8(t0, s0) };
                     t1 = if j == 0 { s1 } else { vaddq_u8(t1, s1) };
                 }
@@ -675,8 +730,14 @@ unsafe fn score_lut_block_neon<const DEFER: bool>(
                 let lut_lo = vld1q_u8(lp.add(16));
                 let c0 = vld1q_u8(cp);
                 let c1 = vld1q_u8(cp.add(16));
-                let s0 = vaddq_u8(vqtbl1q_u8(lut_lo, vandq_u8(c0, mask)), vqtbl1q_u8(lut_hi, vshrq_n_u8(c0, 4)));
-                let s1 = vaddq_u8(vqtbl1q_u8(lut_lo, vandq_u8(c1, mask)), vqtbl1q_u8(lut_hi, vshrq_n_u8(c1, 4)));
+                let s0 = vaddq_u8(
+                    vqtbl1q_u8(lut_lo, vandq_u8(c0, mask)),
+                    vqtbl1q_u8(lut_hi, vshrq_n_u8(c0, 4)),
+                );
+                let s1 = vaddq_u8(
+                    vqtbl1q_u8(lut_lo, vandq_u8(c1, mask)),
+                    vqtbl1q_u8(lut_hi, vshrq_n_u8(c1, 4)),
+                );
                 accum[0] = vaddw_u8(accum[0], vget_low_u8(s0));
                 accum[1] = vaddw_u8(accum[1], vget_high_u8(s0));
                 accum[2] = vaddw_u8(accum[2], vget_low_u8(s1));
@@ -693,10 +754,14 @@ unsafe fn score_lut_block_neon<const DEFER: bool>(
             let cp = codes_base.add(g * BLOCK);
             let c0 = vld1q_u8(cp);
             let c1 = vld1q_u8(cp.add(16));
-            let s0 = vaddq_u8(vqtbl1q_u8(lut_lo, vandq_u8(c0, mask)),
-                              vqtbl1q_u8(lut_hi, vshrq_n_u8(c0, 4)));
-            let s1 = vaddq_u8(vqtbl1q_u8(lut_lo, vandq_u8(c1, mask)),
-                              vqtbl1q_u8(lut_hi, vshrq_n_u8(c1, 4)));
+            let s0 = vaddq_u8(
+                vqtbl1q_u8(lut_lo, vandq_u8(c0, mask)),
+                vqtbl1q_u8(lut_hi, vshrq_n_u8(c0, 4)),
+            );
+            let s1 = vaddq_u8(
+                vqtbl1q_u8(lut_lo, vandq_u8(c1, mask)),
+                vqtbl1q_u8(lut_hi, vshrq_n_u8(c1, 4)),
+            );
             accum[0] = vaddw_u8(accum[0], vget_low_u8(s0));
             accum[1] = vaddw_u8(accum[1], vget_high_u8(s0));
             accum[2] = vaddw_u8(accum[2], vget_low_u8(s1));
@@ -854,9 +919,11 @@ unsafe fn search_multi_query_avx2(
                 );
 
                 let f0 = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(_mm256_castsi256_si128(dis0)));
-                let f1 = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(_mm256_extracti128_si256(dis0, 1)));
+                let f1 =
+                    _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(_mm256_extracti128_si256(dis0, 1)));
                 let f2 = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(_mm256_castsi256_si128(dis1)));
-                let f3 = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(_mm256_extracti128_si256(dis1, 1)));
+                let f3 =
+                    _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(_mm256_extracti128_si256(dis1, 1)));
 
                 fa[qi][0] = _mm256_fmadd_ps(v_scales[qi], f0, fa[qi][0]);
                 fa[qi][1] = _mm256_fmadd_ps(v_scales[qi], f1, fa[qi][1]);
@@ -904,7 +971,9 @@ unsafe fn search_multi_query_avx2(
             if *sz < k {
                 for lane in 0..(end - base_vec) {
                     if let Some(m) = mask {
-                        if !mask_allows(m, base_vec + lane) { continue; }
+                        if !mask_allows(m, base_vec + lane) {
+                            continue;
+                        }
                     }
                     let score = block_out[lane];
                     if *sz < k {
@@ -928,15 +997,21 @@ unsafe fn search_multi_query_avx2(
                 let v_hmin = _mm256_set1_ps(*hmin);
                 for chunk in 0..4 {
                     let chunk_start = chunk * 8;
-                    if chunk_start >= end - base_vec { break; }
+                    if chunk_start >= end - base_vec {
+                        break;
+                    }
                     let scores_v = _mm256_loadu_ps(block_out.as_ptr().add(chunk_start));
                     let cmp = _mm256_cmp_ps(scores_v, v_hmin, _CMP_GT_OQ);
-                    if _mm256_movemask_ps(cmp) == 0 { continue; }
+                    if _mm256_movemask_ps(cmp) == 0 {
+                        continue;
+                    }
 
                     let chunk_end = (chunk_start + 8).min(end - base_vec);
                     for lane in chunk_start..chunk_end {
                         if let Some(m) = mask {
-                            if !mask_allows(m, base_vec + lane) { continue; }
+                            if !mask_allows(m, base_vec + lane) {
+                                continue;
+                            }
                         }
                         let score = block_out[lane];
                         if score > *hmin {
@@ -977,7 +1052,12 @@ unsafe fn search_multi_query_avx2(
 // inlined AVX2 inner-loop body at the end. Avoids any masked AVX-512 logic.
 
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2", enable = "fma", enable = "avx512f", enable = "avx512bw")]
+#[target_feature(
+    enable = "avx2",
+    enable = "fma",
+    enable = "avx512f",
+    enable = "avx512bw"
+)]
 unsafe fn search_multi_query_avx512bw(
     blocked_codes: &[u8],
     luts: &[&[u8]],
@@ -1088,12 +1168,12 @@ unsafe fn search_multi_query_avx512bw(
                 let chi_b = _mm512_and_si512(_mm512_srli_epi16(codes_b, 4), mask512);
 
                 for qi in 0..4 {
-                    let lut_a = _mm512_broadcast_i64x4(
-                        _mm256_loadu_si256(luts[qi].as_ptr().add(g0 * 32) as *const __m256i),
-                    );
-                    let lut_b = _mm512_broadcast_i64x4(
-                        _mm256_loadu_si256(luts[qi].as_ptr().add(g1 * 32) as *const __m256i),
-                    );
+                    let lut_a = _mm512_broadcast_i64x4(_mm256_loadu_si256(
+                        luts[qi].as_ptr().add(g0 * 32) as *const __m256i,
+                    ));
+                    let lut_b = _mm512_broadcast_i64x4(_mm256_loadu_si256(
+                        luts[qi].as_ptr().add(g1 * 32) as *const __m256i,
+                    ));
 
                     let res0_a = _mm512_shuffle_epi8(lut_a, clo_a);
                     let res1_a = _mm512_shuffle_epi8(lut_a, chi_a);
@@ -1103,12 +1183,18 @@ unsafe fn search_multi_query_avx512bw(
                     accus[qi][0] = _mm512_add_epi16(accus[qi][0], _mm512_add_epi16(res0_a, res0_b));
                     accus[qi][1] = _mm512_add_epi16(
                         accus[qi][1],
-                        _mm512_add_epi16(_mm512_srli_epi16(res0_a, 8), _mm512_srli_epi16(res0_b, 8)),
+                        _mm512_add_epi16(
+                            _mm512_srli_epi16(res0_a, 8),
+                            _mm512_srli_epi16(res0_b, 8),
+                        ),
                     );
                     accus[qi][2] = _mm512_add_epi16(accus[qi][2], _mm512_add_epi16(res1_a, res1_b));
                     accus[qi][3] = _mm512_add_epi16(
                         accus[qi][3],
-                        _mm512_add_epi16(_mm512_srli_epi16(res1_a, 8), _mm512_srli_epi16(res1_b, 8)),
+                        _mm512_add_epi16(
+                            _mm512_srli_epi16(res1_a, 8),
+                            _mm512_srli_epi16(res1_b, 8),
+                        ),
                     );
                 }
 
@@ -1124,11 +1210,7 @@ unsafe fn search_multi_query_avx512bw(
                 let cp1 = codes_base.add((b1 * n_byte_groups + g) * BLOCK);
                 let codes_low = _mm256_loadu_si256(cp0 as *const __m256i);
                 let codes_high = _mm256_loadu_si256(cp1 as *const __m256i);
-                let codes_v = _mm512_inserti64x4(
-                    _mm512_castsi256_si512(codes_low),
-                    codes_high,
-                    1,
-                );
+                let codes_v = _mm512_inserti64x4(_mm512_castsi256_si512(codes_low), codes_high, 1);
                 let clo = _mm512_and_si512(codes_v, mask512);
                 let chi = _mm512_and_si512(_mm512_srli_epi16(codes_v, 4), mask512);
 
@@ -1170,8 +1252,12 @@ unsafe fn search_multi_query_avx512bw(
         for which_block in 0..2usize {
             let b = b0 + which_block;
             let base_vec = b * BLOCK;
-            if base_vec >= n_vectors { break; }
-            if !block_has_allowed(mask, base_vec) { continue; }
+            if base_vec >= n_vectors {
+                break;
+            }
+            if !block_has_allowed(mask, base_vec) {
+                continue;
+            }
             let end = (base_vec + BLOCK).min(n_vectors);
             let vec_scales_ptr = vec_scales.as_ptr().add(base_vec);
 
@@ -1308,7 +1394,14 @@ unsafe fn search_multi_query_avx512bw(
 /// # Safety
 /// Same contract as [`search_multi_query_vnni`].
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f", enable = "avx512bw", enable = "avx512vnni", enable = "avx512vl", enable = "avx2", enable = "fma")]
+#[target_feature(
+    enable = "avx512f",
+    enable = "avx512bw",
+    enable = "avx512vnni",
+    enable = "avx512vl",
+    enable = "avx2",
+    enable = "fma"
+)]
 #[allow(clippy::too_many_arguments)]
 unsafe fn search_multi_query_vnni_dispatch(
     blocked_codes: &[u8],
@@ -1330,9 +1423,21 @@ unsafe fn search_multi_query_vnni_dispatch(
 ) {
     if nq == 1 {
         search_single_query_vnni_blk2(
-            blocked_codes, split_luts, scales, biases, n_byte_groups, block_bytes, vec_scales,
-            n_vectors, k, mask, heap_scores, heap_indices, heap_sizes,
-            heap_mins, heap_min_idxs,
+            blocked_codes,
+            split_luts,
+            scales,
+            biases,
+            n_byte_groups,
+            block_bytes,
+            vec_scales,
+            n_vectors,
+            k,
+            mask,
+            heap_scores,
+            heap_indices,
+            heap_sizes,
+            heap_mins,
+            heap_min_idxs,
         )
     } else {
         // H53: the batch width is a const generic so the per-query loop
@@ -1345,9 +1450,22 @@ unsafe fn search_multi_query_vnni_dispatch(
         macro_rules! vnni_nq {
             ($n:literal) => {
                 search_multi_query_vnni::<false, $n>(
-                    blocked_codes, split_luts, scales, biases, n_byte_groups, block_bytes,
-                    vec_scales, n_vectors, nq, k, mask, heap_scores, heap_indices, heap_sizes,
-                    heap_mins, heap_min_idxs,
+                    blocked_codes,
+                    split_luts,
+                    scales,
+                    biases,
+                    n_byte_groups,
+                    block_bytes,
+                    vec_scales,
+                    n_vectors,
+                    nq,
+                    k,
+                    mask,
+                    heap_scores,
+                    heap_indices,
+                    heap_sizes,
+                    heap_mins,
+                    heap_min_idxs,
                 )
             };
         }
@@ -1449,28 +1567,19 @@ unsafe fn search_multi_query_vnni<const PF: bool, const NQ: usize>(
                         _mm_prefetch(blocked_codes.as_ptr().add(pf) as *const i8, _MM_HINT_T0);
                     }
                 }
-                let c = _mm512_loadu_si512(
-                    blocked_codes.as_ptr().add(block_base + q4 * 128 + h * 64) as *const __m512i,
-                );
+                let c =
+                    _mm512_loadu_si512(blocked_codes.as_ptr().add(block_base + q4 * 128 + h * 64)
+                        as *const __m512i);
                 let ilo = _mm512_or_si512(_mm512_and_si512(c, m0f), kpos);
-                let ihi = _mm512_or_si512(
-                    _mm512_and_si512(_mm512_srli_epi16(c, 4), m0f),
-                    kpos,
-                );
+                let ihi = _mm512_or_si512(_mm512_and_si512(_mm512_srli_epi16(c, 4), m0f), kpos);
                 for qi in 0..NQ {
                     let tp = lut_ptrs[qi].add(q4 * 128);
                     let tlo = _mm512_loadu_si512(tp as *const __m512i);
                     let thi = _mm512_loadu_si512(tp.add(64) as *const __m512i);
-                    acc[qi][h] = _mm512_dpbusd_epi32(
-                        acc[qi][h],
-                        _mm512_permutexvar_epi8(ilo, tlo),
-                        ones,
-                    );
-                    acc[qi][h] = _mm512_dpbusd_epi32(
-                        acc[qi][h],
-                        _mm512_permutexvar_epi8(ihi, thi),
-                        ones,
-                    );
+                    acc[qi][h] =
+                        _mm512_dpbusd_epi32(acc[qi][h], _mm512_permutexvar_epi8(ilo, tlo), ones);
+                    acc[qi][h] =
+                        _mm512_dpbusd_epi32(acc[qi][h], _mm512_permutexvar_epi8(ihi, thi), ones);
                 }
             }
         }
@@ -1608,15 +1717,15 @@ unsafe fn search_single_query_vnni_blk2(
                 let tlo = _mm512_loadu_si512(tp as *const __m512i);
                 let thi = _mm512_loadu_si512(tp.add(64) as *const __m512i);
                 let c0 = _mm512_loadu_si512(
-                    blocked_codes.as_ptr().add(base0 + q4 * 128 + h * 64) as *const __m512i);
+                    blocked_codes.as_ptr().add(base0 + q4 * 128 + h * 64) as *const __m512i
+                );
                 let c1 = _mm512_loadu_si512(
-                    blocked_codes.as_ptr().add(base1 + q4 * 128 + h * 64) as *const __m512i);
+                    blocked_codes.as_ptr().add(base1 + q4 * 128 + h * 64) as *const __m512i
+                );
                 let i0lo = _mm512_or_si512(_mm512_and_si512(c0, m0f), kpos);
-                let i0hi = _mm512_or_si512(
-                    _mm512_and_si512(_mm512_srli_epi16(c0, 4), m0f), kpos);
+                let i0hi = _mm512_or_si512(_mm512_and_si512(_mm512_srli_epi16(c0, 4), m0f), kpos);
                 let i1lo = _mm512_or_si512(_mm512_and_si512(c1, m0f), kpos);
-                let i1hi = _mm512_or_si512(
-                    _mm512_and_si512(_mm512_srli_epi16(c1, 4), m0f), kpos);
+                let i1hi = _mm512_or_si512(_mm512_and_si512(_mm512_srli_epi16(c1, 4), m0f), kpos);
                 a0[h] = _mm512_dpbusd_epi32(a0[h], _mm512_permutexvar_epi8(i0lo, tlo), ones);
                 a0[h] = _mm512_dpbusd_epi32(a0[h], _mm512_permutexvar_epi8(i0hi, thi), ones);
                 a1[h] = _mm512_dpbusd_epi32(a1[h], _mm512_permutexvar_epi8(i1lo, tlo), ones);
@@ -1632,8 +1741,19 @@ unsafe fn search_single_query_vnni_blk2(
             let f0 = _mm512_add_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(a[0]), vs), vb);
             let f1 = _mm512_add_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(a[1]), vs), vb);
             avx512_post_flush_heap_update(
-                f0, f1, base_vec, end, vec_scales.as_ptr().add(base_vec), 0, k, mask,
-                heap_scores, heap_indices, heap_sizes, heap_mins, heap_min_idxs,
+                f0,
+                f1,
+                base_vec,
+                end,
+                vec_scales.as_ptr().add(base_vec),
+                0,
+                k,
+                mask,
+                heap_scores,
+                heap_indices,
+                heap_sizes,
+                heap_mins,
+                heap_min_idxs,
             );
         }
     }
@@ -1649,10 +1769,10 @@ unsafe fn search_single_query_vnni_blk2(
                     let tlo = _mm512_loadu_si512(tp as *const __m512i);
                     let thi = _mm512_loadu_si512(tp.add(64) as *const __m512i);
                     let c = _mm512_loadu_si512(
-                        blocked_codes.as_ptr().add(base + q4 * 128 + h * 64) as *const __m512i);
+                        blocked_codes.as_ptr().add(base + q4 * 128 + h * 64) as *const __m512i,
+                    );
                     let ilo = _mm512_or_si512(_mm512_and_si512(c, m0f), kpos);
-                    let ihi = _mm512_or_si512(
-                        _mm512_and_si512(_mm512_srli_epi16(c, 4), m0f), kpos);
+                    let ihi = _mm512_or_si512(_mm512_and_si512(_mm512_srli_epi16(c, 4), m0f), kpos);
                     a[h] = _mm512_dpbusd_epi32(a[h], _mm512_permutexvar_epi8(ilo, tlo), ones);
                     a[h] = _mm512_dpbusd_epi32(a[h], _mm512_permutexvar_epi8(ihi, thi), ones);
                 }
@@ -1664,8 +1784,19 @@ unsafe fn search_single_query_vnni_blk2(
             let f0 = _mm512_add_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(a[0]), vs), vb);
             let f1 = _mm512_add_ps(_mm512_mul_ps(_mm512_cvtepi32_ps(a[1]), vs), vb);
             avx512_post_flush_heap_update(
-                f0, f1, base_vec, end, vec_scales.as_ptr().add(base_vec), 0, k, mask,
-                heap_scores, heap_indices, heap_sizes, heap_mins, heap_min_idxs,
+                f0,
+                f1,
+                base_vec,
+                end,
+                vec_scales.as_ptr().add(base_vec),
+                0,
+                k,
+                mask,
+                heap_scores,
+                heap_indices,
+                heap_sizes,
+                heap_mins,
+                heap_min_idxs,
             );
         }
     }
@@ -1983,10 +2114,18 @@ unsafe fn avx2_post_flush_heap_update(
         }
         let mut block_out = [0.0f32; BLOCK];
         let bp = block_out.as_mut_ptr();
-        if m0 != 0 { _mm256_storeu_ps(bp, s0); }
-        if m1 != 0 { _mm256_storeu_ps(bp.add(8), s1); }
-        if m2 != 0 { _mm256_storeu_ps(bp.add(16), s2); }
-        if m3 != 0 { _mm256_storeu_ps(bp.add(24), s3); }
+        if m0 != 0 {
+            _mm256_storeu_ps(bp, s0);
+        }
+        if m1 != 0 {
+            _mm256_storeu_ps(bp.add(8), s1);
+        }
+        if m2 != 0 {
+            _mm256_storeu_ps(bp.add(16), s2);
+        }
+        if m3 != 0 {
+            _mm256_storeu_ps(bp.add(24), s3);
+        }
 
         for (chunk, &mask0) in [m0, m1, m2, m3].iter().enumerate() {
             let mut m = mask0;
@@ -1995,7 +2134,9 @@ unsafe fn avx2_post_flush_heap_update(
                 m &= m - 1;
                 let lane = chunk * 8 + bit;
                 if let Some(am) = mask {
-                    if !mask_allows(am, base_vec + lane) { continue; }
+                    if !mask_allows(am, base_vec + lane) {
+                        continue;
+                    }
                 }
                 let score = block_out[lane];
                 if score > *hmin {
@@ -2029,7 +2170,9 @@ unsafe fn avx2_post_flush_heap_update(
     if *sz < k {
         for lane in 0..end_lane {
             if let Some(am) = mask {
-                if !mask_allows(am, base_vec + lane) { continue; }
+                if !mask_allows(am, base_vec + lane) {
+                    continue;
+                }
             }
             let score = block_out[lane];
             if *sz < k {
@@ -2053,15 +2196,21 @@ unsafe fn avx2_post_flush_heap_update(
         let v_hmin = _mm256_set1_ps(*hmin);
         for chunk in 0..4 {
             let chunk_start = chunk * 8;
-            if chunk_start >= end_lane { break; }
+            if chunk_start >= end_lane {
+                break;
+            }
             let scores_v = _mm256_loadu_ps(block_out.as_ptr().add(chunk_start));
             let cmp = _mm256_cmp_ps(scores_v, v_hmin, _CMP_GT_OQ);
-            if _mm256_movemask_ps(cmp) == 0 { continue; }
+            if _mm256_movemask_ps(cmp) == 0 {
+                continue;
+            }
 
             let chunk_end = (chunk_start + 8).min(end_lane);
             for lane in chunk_start..chunk_end {
                 if let Some(am) = mask {
-                    if !mask_allows(am, base_vec + lane) { continue; }
+                    if !mask_allows(am, base_vec + lane) {
+                        continue;
+                    }
                 }
                 let score = block_out[lane];
                 if score > *hmin {
@@ -2096,7 +2245,12 @@ unsafe fn avx2_post_flush_heap_update(
 /// Selection itself is untouched — P44 priced that at ~free for k=10, and
 /// this changes only the arithmetic that runs over all 32 lanes regardless.
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f", enable = "avx512bw", enable = "avx2", enable = "fma")]
+#[target_feature(
+    enable = "avx512f",
+    enable = "avx512bw",
+    enable = "avx2",
+    enable = "fma"
+)]
 #[allow(clippy::too_many_arguments)]
 unsafe fn avx512_post_flush_heap_update(
     f0: std::arch::x86_64::__m512,
@@ -2229,8 +2383,18 @@ unsafe fn avx512_post_flush_heap_update(
         _mm512_extractf32x8_ps(f1, 1),
     ];
     avx2_post_flush_heap_update(
-        &fa, base_vec, end, vec_scales_ptr, qi, k, mask,
-        heap_scores, heap_indices, heap_sizes, heap_mins, heap_min_idxs,
+        &fa,
+        base_vec,
+        end,
+        vec_scales_ptr,
+        qi,
+        k,
+        mask,
+        heap_scores,
+        heap_indices,
+        heap_sizes,
+        heap_mins,
+        heap_min_idxs,
     );
 }
 
@@ -2618,7 +2782,10 @@ unsafe fn score_block_vm8_single(
     let mut raw = [0.0f32; BLOCK];
     for i in 0..8 {
         let t = vcombine_s32(vget_low_s32(acc[i * 2]), vget_low_s32(acc[i * 2 + 1]));
-        vst1q_f32(raw.as_mut_ptr().add(i * 4), vfmaq_f32(vb, vcvtq_f32_s32(t), vs));
+        vst1q_f32(
+            raw.as_mut_ptr().add(i * 4),
+            vfmaq_f32(vb, vcvtq_f32_s32(t), vs),
+        );
     }
     let op = out[0].as_mut_ptr();
     if end - base_vec == BLOCK {
@@ -3168,8 +3335,9 @@ unsafe fn neon_block_topk_update(
                 vmovn_u16(vcombine_u16(c(0), c(1))),
                 vmovn_u16(vcombine_u16(c(2), c(3))),
             );
-            let mut bits = vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(b))))
-                & 0x1111_1111_1111_1111;
+            let mut bits = vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(
+                vreinterpretq_u16_u8(b),
+            ))) & 0x1111_1111_1111_1111;
             while bits != 0 {
                 let lane = half * 16 + (bits.trailing_zeros() / 4) as usize;
                 bits &= bits - 1;
@@ -3253,7 +3421,10 @@ impl AlignedBytes {
         unsafe {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf.as_mut_ptr() as *mut u8, bytes.len());
         }
-        Self { buf, len: bytes.len() }
+        Self {
+            buf,
+            len: bytes.len(),
+        }
     }
 
     #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
@@ -3271,7 +3442,7 @@ impl AlignedBytes {
 /// Per-query nibble LUTs for NEON scoring (works for 2-bit and 4-bit).
 
 pub(crate) struct QueryNeonLut {
-    pub(crate) uint8_luts: Vec<u8>,  // n_byte_groups * 32 bytes: [hi_16 | lo_16] per group
+    pub(crate) uint8_luts: Vec<u8>, // n_byte_groups * 32 bytes: [hi_16 | lo_16] per group
     /// H72: the 2-bit SMMLA operand set (aarch64, vm8 layout at 2 bits).
     /// `None` unless this index is in that layout; the nq=1 path never reads
     /// it, so the single-query LUT kernel is unaffected by its presence.
@@ -3290,7 +3461,6 @@ pub(crate) struct QueryNeonLut {
     /// the accumulator at the end of scoring, not per lookup.
     pub(crate) bias: f32,
 }
-
 
 /// Rearrange a query's LUT for the `vpermb` kernel.
 ///
@@ -3312,8 +3482,7 @@ pub(crate) fn split_lut_for_vnni(uint8_luts: &[u8], n_byte_groups: usize) -> Vec
             let src = (g0 + j) * 32;
             // `uint8_luts` is [hi_16 | lo_16] per group.
             out[c + j * 16..c + j * 16 + 16].copy_from_slice(&uint8_luts[src + 16..src + 32]);
-            out[c + 64 + j * 16..c + 64 + j * 16 + 16]
-                .copy_from_slice(&uint8_luts[src..src + 16]);
+            out[c + 64 + j * 16..c + 64 + j * 16 + 16].copy_from_slice(&uint8_luts[src..src + 16]);
         }
     }
     out
@@ -3401,7 +3570,11 @@ fn build_permute_dot(q_rot_row: &[f32], centroids: &[f32], dim: usize) -> QueryP
     // representable.
     let qmax = q_rot_row.iter().fold(0.0f32, |m, &v| m.max(v.abs()));
     let qs = qmax / 127.0;
-    let (qs, inv_qs) = if qs >= f32::MIN_POSITIVE { (qs, 1.0 / qs) } else { (1.0, 1.0) };
+    let (qs, inv_qs) = if qs >= f32::MIN_POSITIVE {
+        (qs, 1.0 / qs)
+    } else {
+        (1.0, 1.0)
+    };
 
     let mut weights = vec![0i8; n_byte_groups * 2];
     let mut wsum: i32 = 0;
@@ -3446,12 +3619,23 @@ fn build_permute_dot_2bit(q_rot_row: &[f32], centroids: &[f32], dim: usize) -> Q
     }
     let qmax = q_rot_row.iter().fold(0.0f32, |m, &v| m.max(v.abs()));
     let qs = qmax / 127.0;
-    let (qs, inv_qs) = if qs >= f32::MIN_POSITIVE { (qs, 1.0 / qs) } else { (1.0, 1.0) };
+    let (qs, inv_qs) = if qs >= f32::MIN_POSITIVE {
+        (qs, 1.0 / qs)
+    } else {
+        (1.0, 1.0)
+    };
     let weights: Vec<i8> = q_rot_row[..dim]
         .iter()
         .map(|&v| (v * inv_qs).round().clamp(-127.0, 127.0) as i8)
         .collect();
-    QueryPermuteDot { levels, levels2, weights, zero: 0, scale: cs * qs, bias: 0.0 }
+    QueryPermuteDot {
+        levels,
+        levels2,
+        weights,
+        zero: 0,
+        scale: cs * qs,
+        bias: 0.0,
+    }
 }
 
 /// H72: `SMMLA` A-operands for 2-bit codes in the `vm8` layout, once per
@@ -3543,13 +3727,28 @@ fn build_query_lut(
             // every f32 is the same bit pattern; min/max are exact.
             let c4 = [centroids[0], centroids[1], centroids[2], centroids[3]];
             let sub = |d: usize, out: &mut [f32]| -> (f32, f32) {
-                let pa = [q_rot_row[d] * c4[0], q_rot_row[d] * c4[1], q_rot_row[d] * c4[2], q_rot_row[d] * c4[3]];
-                let pb = [q_rot_row[d + 1] * c4[0], q_rot_row[d + 1] * c4[1], q_rot_row[d + 1] * c4[2], q_rot_row[d + 1] * c4[3]];
+                let pa = [
+                    q_rot_row[d] * c4[0],
+                    q_rot_row[d] * c4[1],
+                    q_rot_row[d] * c4[2],
+                    q_rot_row[d] * c4[3],
+                ];
+                let pb = [
+                    q_rot_row[d + 1] * c4[0],
+                    q_rot_row[d + 1] * c4[1],
+                    q_rot_row[d + 1] * c4[2],
+                    q_rot_row[d + 1] * c4[3],
+                ];
                 // H109: f32 addition is monotone in each operand, so the
                 // smallest (largest) of the sixteen sums is the sum of the
                 // two smallest (largest) addends — eight compares instead
                 // of thirty-two, and none inside the 16-entry loop.
-                let pa0 = [0.0f32 + pa[0], 0.0f32 + pa[1], 0.0f32 + pa[2], 0.0f32 + pa[3]];
+                let pa0 = [
+                    0.0f32 + pa[0],
+                    0.0f32 + pa[1],
+                    0.0f32 + pa[2],
+                    0.0f32 + pa[3],
+                ];
                 for a in 0..4 {
                     for b in 0..4 {
                         out[a * 4 + b] = pa0[a] + pb[b];
@@ -3573,8 +3772,12 @@ fn build_query_lut(
             bias += lo_min + hi_min;
             let lo_span = lo_max - lo_min;
             let hi_span = hi_max - hi_min;
-            if lo_span > max_span { max_span = lo_span; }
-            if hi_span > max_span { max_span = hi_span; }
+            if lo_span > max_span {
+                max_span = lo_span;
+            }
+            if hi_span > max_span {
+                max_span = hi_span;
+            }
             sum_spans += lo_span + hi_span;
             continue;
         }
@@ -3596,8 +3799,12 @@ fn build_query_lut(
                 s += prod[c][code as usize];
             }
             float_vals[g * 32 + nibble_val as usize] = s;
-            if s < lo_min { lo_min = s; }
-            if s > lo_max { lo_max = s; }
+            if s < lo_min {
+                lo_min = s;
+            }
+            if s > lo_max {
+                lo_max = s;
+            }
         }
 
         // hi nibble sub-table (16 entries)
@@ -3617,8 +3824,12 @@ fn build_query_lut(
                 s += prod[c][code as usize];
             }
             float_vals[g * 32 + 16 + nibble_val as usize] = s;
-            if s < hi_min { hi_min = s; }
-            if s > hi_max { hi_max = s; }
+            if s < hi_min {
+                hi_min = s;
+            }
+            if s > hi_max {
+                hi_max = s;
+            }
         }
 
         mins[g * 2] = lo_min;
@@ -3627,8 +3838,12 @@ fn build_query_lut(
 
         let lo_span = lo_max - lo_min;
         let hi_span = hi_max - hi_min;
-        if lo_span > max_span { max_span = lo_span; }
-        if hi_span > max_span { max_span = hi_span; }
+        if lo_span > max_span {
+            max_span = lo_span;
+        }
+        if hi_span > max_span {
+            max_span = hi_span;
+        }
         sum_spans += lo_span + hi_span;
     }
 
@@ -3665,7 +3880,11 @@ fn build_query_lut(
     // underflows to a subnormal — far below the point where the f32 score
     // (an inner product, so it legitimately scales with the query) still has
     // usable precision.
-    let scale = if max_span > 0.0 { max_span / max_lut } else { 1.0 };
+    let scale = if max_span > 0.0 {
+        max_span / max_lut
+    } else {
+        1.0
+    };
     let (scale, inv_scale) = if scale >= f32::MIN_POSITIVE {
         (scale, 1.0 / scale)
     } else {
@@ -3938,14 +4157,14 @@ fn calibrate_queries(
 /// ([`from_parts`](crate::TurboQuantIndex::from_parts)); it is not exposed
 /// publicly for that reason.
 pub(crate) fn search(
-    queries: &[f32],    // (nq, dim) row-major
+    queries: &[f32], // (nq, dim) row-major
     nq: usize,
     rotation: &Rotation,
     blocked_codes: &[u8],
     centroids: &[f32],
     vec_scales: &[f32],
-    tqplus_shift: &[f32],     // empty for v2 indexes (identity calibration)
-    tqplus_scale: &[f32],     // empty for v2 indexes (identity calibration)
+    tqplus_shift: &[f32], // empty for v2 indexes (identity calibration)
+    tqplus_scale: &[f32], // empty for v2 indexes (identity calibration)
     bits: usize,
     dim: usize,
     n_vectors: usize,
@@ -3970,11 +4189,10 @@ pub(crate) fn search(
     // construction (one shared rotation, no GEMM, no BLAS). Reduction-free
     // per row, so the result does not depend on the thread count.
     let mut q_rot = queries.to_vec();
-    q_rot
-        .par_chunks_mut(dim)
-        .for_each_init(|| vec![0.0f32; dim], |scratch, row| {
-            rotation.apply_with_scratch(row, scratch)
-        });
+    q_rot.par_chunks_mut(dim).for_each_init(
+        || vec![0.0f32; dim],
+        |scratch, row| rotation.apply_with_scratch(row, scratch),
+    );
 
     // TQ+ per-coord (shift, scale) was applied to the database at encode
     // time. At search time we apply the inverse to the query:
@@ -3983,8 +4201,7 @@ pub(crate) fn search(
     // The LUT build then runs against q_calibrated; bias_corr_q is folded
     // into the per-query bias the kernel adds to every score. The SIMD
     // kernel itself is unchanged.
-    let (q_for_lut, bias_corrs) =
-        calibrate_queries(&q_rot, tqplus_shift, tqplus_scale, nq, dim);
+    let (q_for_lut, bias_corrs) = calibrate_queries(&q_rot, tqplus_shift, tqplus_scale, nq, dim);
 
     // Build LUTs in parallel; fold the TQ+ bias correction into each lut's
     // bias so the kernel doesn't need to know TQ+ exists.
@@ -4013,8 +4230,11 @@ pub(crate) fn search(
     // A 4-bit planes search rescores with its own operands (`Exact4`), not
     // these tables.
     let planes4 = planes.is_some() && bits == 4;
-    let query_luts: Vec<QueryNeonLut> =
-        if defer_exact || planes4 { Vec::new() } else { build_exact_luts() };
+    let query_luts: Vec<QueryNeonLut> = if defer_exact || planes4 {
+        Vec::new()
+    } else {
+        build_exact_luts()
+    };
     let build_exact4 = || -> Vec<Exact4> {
         per_query(nq, |qi| {
             let mut pd = build_permute_dot(&q_for_lut[qi * dim..(qi + 1) * dim], centroids, dim);
@@ -4028,7 +4248,13 @@ pub(crate) fn search(
     // byte-groups for a shortlist; the shortlist is then rescored from both
     // planes with the exact scan's own arithmetic, so the returned scores
     // are unchanged.
-    if let Some(PlanesRef { low: low_rows, stats, sample, centre }) = planes {
+    if let Some(PlanesRef {
+        low: low_rows,
+        stats,
+        sample,
+        centre,
+    }) = planes
+    {
         debug_assert!(bits == 2 || bits == 4);
         let m = stats.m;
         let n_low = bits - 1;
@@ -4050,7 +4276,9 @@ pub(crate) fn search(
         };
         let sign_luts: Vec<QueryNeonLut> = per_query(nq, |qi| {
             let mut lut = build_sign_lut(
-                &q_for_sign[qi * dim..(qi + 1) * dim], m, dim,
+                &q_for_sign[qi * dim..(qi + 1) * dim],
+                m,
+                dim,
                 cfg!(target_arch = "aarch64") && nq == 1,
             );
             lut.bias += bias_corrs[qi];
@@ -4078,8 +4306,11 @@ pub(crate) fn search(
         let refines = s_len < n_allowed && t_len < s_len && !rescore_all_on_pool;
         // At 4 bits aarch64 ranks through the sign tables, 32 candidates
         // at a time (`plane_terms`); otherwise the bit masks are counted.
-        let low_planes: Vec<LowPlanes> = if refines && !(cfg!(target_arch = "aarch64") && bits == 4) {
-            per_query(nq, |qi| build_low_planes(&q_for_lut[qi * dim..(qi + 1) * dim], m, dim))
+        let low_planes: Vec<LowPlanes> = if refines && !(cfg!(target_arch = "aarch64") && bits == 4)
+        {
+            per_query(nq, |qi| {
+                build_low_planes(&q_for_lut[qi * dim..(qi + 1) * dim], m, dim)
+            })
         } else {
             Vec::new()
         };
@@ -4089,7 +4320,9 @@ pub(crate) fn search(
             if refines && cfg!(target_arch = "aarch64") && bits == 4 && centre.is_some() {
                 per_query(nq, |qi| {
                     let mut lut = build_sign_lut(
-                        &q_for_lut[qi * dim..(qi + 1) * dim], m, dim,
+                        &q_for_lut[qi * dim..(qi + 1) * dim],
+                        m,
+                        dim,
                         cfg!(target_arch = "aarch64") && nq == 1,
                     );
                     lut.bias += bias_corrs[qi];
@@ -4100,7 +4333,11 @@ pub(crate) fn search(
             };
         let refine = refines.then(|| Refine {
             low_planes: &low_planes,
-            sign_luts: if plain_luts.is_empty() { &sign_luts } else { &plain_luts },
+            sign_luts: if plain_luts.is_empty() {
+                &sign_luts
+            } else {
+                &plain_luts
+            },
             bias_corrs: &bias_corrs,
             a_over_m: stats.alpha / m,
             b_over_m: [stats.beta[0] / m, stats.beta[1] / m, stats.beta[2] / m],
@@ -4136,8 +4373,10 @@ pub(crate) fn search(
         };
         let refine_range = |v: &mut [(f32, u64)]| {
             if let Some(r) = refine.as_ref() {
-                let mut c: Vec<(usize, f32)> =
-                    v.iter().map(|e| (e.1 as usize, plain_score(e.1 as usize, e.0))).collect();
+                let mut c: Vec<(usize, f32)> = v
+                    .iter()
+                    .map(|e| (e.1 as usize, plain_score(e.1 as usize, e.0)))
+                    .collect();
                 rank_first(r, 0, low_rows, dim / 8, &mut c, vec_scales);
                 for (e, n) in v.iter_mut().zip(&c) {
                     e.0 = n.1;
@@ -4153,166 +4392,243 @@ pub(crate) fn search(
                 late_luts.get_or_init(&build_exact_luts);
             }
         };
-        let shortlist = || -> Vec<Vec<(usize, f32)>> { if s_len >= n_allowed {
-            // Nothing to shortlist: every allowed vector is rescored.
-            let all: Vec<(usize, f32)> = (0..n_vectors)
-                .filter(|&v| mask.is_none_or(|am| mask_allows(am, v)))
-                .map(|v| (v, 0.0))
-                .collect();
-            vec![all; nq]
-        } else {
-            // A buffered collector of capacity 2S always holds its range's
-            // top S, so the merged list's first S are the plane's global
-            // top S. The collectors apply the mask to their lanes (#557),
-            // so a masked scan takes the same route over the vectors the
-            // mask allows; before that it fell to a plain top-S heap,
-            // whose per-lane upkeep at S = 256 made a masked search
-            // slower than an unmasked one.
-            let buffered = planes_buffered_supported(&sign_luts) && 2 * s_len < n_allowed;
-            let stride = if buffered { 2 * s_len } else { s_len };
-            let nsg = dim / 8;
-            // Seed each query's collector threshold from a strided sample
-            // of blocks: the sample's r-th best score, with r chosen so
-            // more than a shortlist's worth of the whole index lies above
-            // it. A collector then admits a few hundred candidates in
-            // total instead of ratcheting a top-S per range. The seed is a
-            // guess, so a query that comes back short is rescanned unseeded.
-            //
-            // How far to overshoot follows from how well the sample pins
-            // the threshold. With `r_s` sample vectors expected in a
-            // shortlist, the count above the r-th best spreads by about
-            // `1 / sqrt(r)`: a small shortlist needs four of itself, a
-            // large one is as safe at little over two, and everything
-            // admitted past the shortlist is collected, merged and ranked
-            // for nothing.
-            let sample_seeds = |s_codes: &[u8], s_scales: &[f32]| -> Vec<f32> {
-                let n_s = s_scales.len();
-                let r_s = (s_len * n_s) as f32 / n_vectors as f32;
-                // 4 bits shortlists 20 per result where 2 bits takes 16,
-                // so the same margin admits more for nothing; a seed that
-                // runs short costs that one query a second scan.
-                let width = if bits == 4 { 4.0 } else { 6.0 };
-                let over = (1.0 + width / r_s.max(1.0).sqrt()).min(4.0);
-                let r = ((over * r_s).ceil() as usize).max(6).min(n_s);
-                // The sample is too small for the scan to split by itself,
-                // and a large batch pays for it one query after another:
-                // split the batch across the pool here.
-                let threads = rayon::current_num_threads().max(1);
-                if nq >= 4 * threads && threads > 1 {
-                    let chunk = nq.div_ceil(threads);
-                    return (0..nq)
-                        .into_par_iter()
-                        .step_by(chunk)
-                        .flat_map_iter(|a| {
-                            let b = (a + chunk).min(nq);
-                            let (ss, _) = scan_with_luts(
-                                &sign_luts[a..b], b - a, s_codes, s_scales, 2, nsg, nsg * BLOCK,
-                                n_s, n_s / BLOCK, r, None, false, None, SingleHooks::default(),
-                            );
-                            (0..b - a).map(move |qi| ss[qi * r + r - 1]).collect::<Vec<f32>>()
-                        })
-                        .collect();
-                }
-                let (ss, _) = scan_with_luts(
-                    &sign_luts, nq, s_codes, s_scales, 2, nsg, nsg * BLOCK, n_s,
-                    n_s / BLOCK, r, None, false, None, SingleHooks::default(),
-                );
-                (0..nq).map(|qi| ss[qi * r + r - 1]).collect()
-            };
-            // H113: one query on a pool computes its seed inside the scan,
-            // on the owning worker, while the helpers are still starting.
-            // The sample is of the whole index, so under a mask its r-th
-            // best says nothing about the allowed vectors' — a selective
-            // mask would run short on nearly every query and pay the
-            // unseeded rescan on top. A masked scan starts unseeded.
-            let seed_in_scan = defer_exact
-                && buffered
-                && mask.is_none()
-                && sample.is_some()
-                && n_blocks >= SINGLE_QUERY_PARALLEL_MIN_BLOCKS;
-            let seed_late = || -> f32 {
-                match sample {
-                    Some((s_codes, s_scales)) => sample_seeds(s_codes, s_scales)[0],
-                    None => f32::NEG_INFINITY,
-                }
-            };
-            let seeds: Option<Vec<f32>> = match sample {
-                Some((s_codes, s_scales)) if buffered && mask.is_none() && !seed_in_scan => {
-                    Some(sample_seeds(s_codes, s_scales))
-                }
-                _ => None,
-            };
-            let (mut sc, mut short) = scan_with_luts(
-                &sign_luts, nq, blocked_codes, vec_scales, 2, nsg, nsg * BLOCK,
-                n_vectors, n_blocks, stride, mask, buffered, seeds.as_deref(),
-                SingleHooks {
-                    k_hint: if bits == 4 { k } else { 0 },
-                    seed_late: seed_in_scan.then_some(&seed_late as &(dyn Fn() -> f32 + Sync)),
-                    owner_first: defer_exact.then_some(&build_late as &(dyn Fn() + Sync)),
-                    post_range: in_range_refine
-                        .then_some(&refine_range as &(dyn Fn(&mut [(f32, u64)]) + Sync)),
-                },
-            );
-            // A query whose seed left it short is rescanned unseeded, and
-            // only that query: about one in a thousand comes back short, so
-            // a batch of a thousand nearly always holds one, and rescanning
-            // the whole batch for it would cost every query a second scan.
-            let short_q: Vec<usize> = if seeds.is_some() || seed_in_scan {
-                (0..nq).filter(|&qi| sc[qi * s_len + s_len - 1] == f32::NEG_INFINITY).collect()
-            } else {
-                Vec::new()
-            };
-            if !short_q.is_empty() && nq > 1 {
-                // A lone short query scans through the single-query kernel,
-                // which on aarch64 reads the deferred-widening tables.
-                let deferred = cfg!(target_arch = "aarch64") && short_q.len() == 1;
-                let sub_luts: Vec<QueryNeonLut> = short_q
-                    .iter()
-                    .map(|&qi| {
-                        let mut lut =
-                            build_sign_lut(&q_for_sign[qi * dim..(qi + 1) * dim], m, dim, deferred);
-                        lut.bias += bias_corrs[qi];
-                        lut
-                    })
+        let shortlist = || -> Vec<Vec<(usize, f32)>> {
+            if s_len >= n_allowed {
+                // Nothing to shortlist: every allowed vector is rescored.
+                let all: Vec<(usize, f32)> = (0..n_vectors)
+                    .filter(|&v| mask.is_none_or(|am| mask_allows(am, v)))
+                    .map(|v| (v, 0.0))
                     .collect();
-                let (sub_sc, sub_ids) = scan_with_luts(
-                    &sub_luts, short_q.len(), blocked_codes, vec_scales, 2, nsg, nsg * BLOCK,
-                    n_vectors, n_blocks, stride, mask, buffered, None, SingleHooks::default(),
-                );
-                for (j, &qi) in short_q.iter().enumerate() {
-                    sc[qi * s_len..(qi + 1) * s_len]
-                        .copy_from_slice(&sub_sc[j * s_len..(j + 1) * s_len]);
-                    short[qi * s_len..(qi + 1) * s_len]
-                        .copy_from_slice(&sub_ids[j * s_len..(j + 1) * s_len]);
-                }
-            } else if !short_q.is_empty() {
-                (sc, short) = scan_with_luts(
-                    &sign_luts, nq, blocked_codes, vec_scales, 2, nsg, nsg * BLOCK,
-                    n_vectors, n_blocks, stride, mask, buffered, None,
+                vec![all; nq]
+            } else {
+                // A buffered collector of capacity 2S always holds its range's
+                // top S, so the merged list's first S are the plane's global
+                // top S. The collectors apply the mask to their lanes (#557),
+                // so a masked scan takes the same route over the vectors the
+                // mask allows; before that it fell to a plain top-S heap,
+                // whose per-lane upkeep at S = 256 made a masked search
+                // slower than an unmasked one.
+                let buffered = planes_buffered_supported(&sign_luts) && 2 * s_len < n_allowed;
+                let stride = if buffered { 2 * s_len } else { s_len };
+                let nsg = dim / 8;
+                // Seed each query's collector threshold from a strided sample
+                // of blocks: the sample's r-th best score, with r chosen so
+                // more than a shortlist's worth of the whole index lies above
+                // it. A collector then admits a few hundred candidates in
+                // total instead of ratcheting a top-S per range. The seed is a
+                // guess, so a query that comes back short is rescanned unseeded.
+                //
+                // How far to overshoot follows from how well the sample pins
+                // the threshold. With `r_s` sample vectors expected in a
+                // shortlist, the count above the r-th best spreads by about
+                // `1 / sqrt(r)`: a small shortlist needs four of itself, a
+                // large one is as safe at little over two, and everything
+                // admitted past the shortlist is collected, merged and ranked
+                // for nothing.
+                let sample_seeds = |s_codes: &[u8], s_scales: &[f32]| -> Vec<f32> {
+                    let n_s = s_scales.len();
+                    let r_s = (s_len * n_s) as f32 / n_vectors as f32;
+                    // 4 bits shortlists 20 per result where 2 bits takes 16,
+                    // so the same margin admits more for nothing; a seed that
+                    // runs short costs that one query a second scan.
+                    let width = if bits == 4 { 4.0 } else { 6.0 };
+                    let over = (1.0 + width / r_s.max(1.0).sqrt()).min(4.0);
+                    let r = ((over * r_s).ceil() as usize).max(6).min(n_s);
+                    // The sample is too small for the scan to split by itself,
+                    // and a large batch pays for it one query after another:
+                    // split the batch across the pool here.
+                    let threads = rayon::current_num_threads().max(1);
+                    if nq >= 4 * threads && threads > 1 {
+                        let chunk = nq.div_ceil(threads);
+                        return (0..nq)
+                            .into_par_iter()
+                            .step_by(chunk)
+                            .flat_map_iter(|a| {
+                                let b = (a + chunk).min(nq);
+                                let (ss, _) = scan_with_luts(
+                                    &sign_luts[a..b],
+                                    b - a,
+                                    s_codes,
+                                    s_scales,
+                                    2,
+                                    nsg,
+                                    nsg * BLOCK,
+                                    n_s,
+                                    n_s / BLOCK,
+                                    r,
+                                    None,
+                                    false,
+                                    None,
+                                    SingleHooks::default(),
+                                );
+                                (0..b - a)
+                                    .map(move |qi| ss[qi * r + r - 1])
+                                    .collect::<Vec<f32>>()
+                            })
+                            .collect();
+                    }
+                    let (ss, _) = scan_with_luts(
+                        &sign_luts,
+                        nq,
+                        s_codes,
+                        s_scales,
+                        2,
+                        nsg,
+                        nsg * BLOCK,
+                        n_s,
+                        n_s / BLOCK,
+                        r,
+                        None,
+                        false,
+                        None,
+                        SingleHooks::default(),
+                    );
+                    (0..nq).map(|qi| ss[qi * r + r - 1]).collect()
+                };
+                // H113: one query on a pool computes its seed inside the scan,
+                // on the owning worker, while the helpers are still starting.
+                // The sample is of the whole index, so under a mask its r-th
+                // best says nothing about the allowed vectors' — a selective
+                // mask would run short on nearly every query and pay the
+                // unseeded rescan on top. A masked scan starts unseeded.
+                let seed_in_scan = defer_exact
+                    && buffered
+                    && mask.is_none()
+                    && sample.is_some()
+                    && n_blocks >= SINGLE_QUERY_PARALLEL_MIN_BLOCKS;
+                let seed_late = || -> f32 {
+                    match sample {
+                        Some((s_codes, s_scales)) => sample_seeds(s_codes, s_scales)[0],
+                        None => f32::NEG_INFINITY,
+                    }
+                };
+                let seeds: Option<Vec<f32>> = match sample {
+                    Some((s_codes, s_scales)) if buffered && mask.is_none() && !seed_in_scan => {
+                        Some(sample_seeds(s_codes, s_scales))
+                    }
+                    _ => None,
+                };
+                let (mut sc, mut short) = scan_with_luts(
+                    &sign_luts,
+                    nq,
+                    blocked_codes,
+                    vec_scales,
+                    2,
+                    nsg,
+                    nsg * BLOCK,
+                    n_vectors,
+                    n_blocks,
+                    stride,
+                    mask,
+                    buffered,
+                    seeds.as_deref(),
                     SingleHooks {
                         k_hint: if bits == 4 { k } else { 0 },
-                        seed_late: None,
-                        owner_first: None,
+                        seed_late: seed_in_scan.then_some(&seed_late as &(dyn Fn() -> f32 + Sync)),
+                        owner_first: defer_exact.then_some(&build_late as &(dyn Fn() + Sync)),
                         post_range: in_range_refine
                             .then_some(&refine_range as &(dyn Fn(&mut [(f32, u64)]) + Sync)),
                     },
                 );
-            }
-            // Both come back `s_len` wide (see `scan_with_luts`).
-            (0..nq)
-                .into_par_iter()
-                .map(|qi| {
-                    short[qi * s_len..(qi + 1) * s_len]
-                        .iter()
-                        .zip(&sc[qi * s_len..(qi + 1) * s_len])
-                        .filter(|(&i, _)| i >= 0 && (i as usize) < n_vectors)
-                        // In-range refine already handed back plain scores
-                        // (`refine_range`); only the scan's own are centred.
-                        .map(|(&i, &s)| (i as usize, if in_range_refine { s } else { plain_score(i as usize, s) }))
+                // A query whose seed left it short is rescanned unseeded, and
+                // only that query: about one in a thousand comes back short, so
+                // a batch of a thousand nearly always holds one, and rescanning
+                // the whole batch for it would cost every query a second scan.
+                let short_q: Vec<usize> = if seeds.is_some() || seed_in_scan {
+                    (0..nq)
+                        .filter(|&qi| sc[qi * s_len + s_len - 1] == f32::NEG_INFINITY)
                         .collect()
-                })
-                .collect()
-        } };
+                } else {
+                    Vec::new()
+                };
+                if !short_q.is_empty() && nq > 1 {
+                    // A lone short query scans through the single-query kernel,
+                    // which on aarch64 reads the deferred-widening tables.
+                    let deferred = cfg!(target_arch = "aarch64") && short_q.len() == 1;
+                    let sub_luts: Vec<QueryNeonLut> = short_q
+                        .iter()
+                        .map(|&qi| {
+                            let mut lut = build_sign_lut(
+                                &q_for_sign[qi * dim..(qi + 1) * dim],
+                                m,
+                                dim,
+                                deferred,
+                            );
+                            lut.bias += bias_corrs[qi];
+                            lut
+                        })
+                        .collect();
+                    let (sub_sc, sub_ids) = scan_with_luts(
+                        &sub_luts,
+                        short_q.len(),
+                        blocked_codes,
+                        vec_scales,
+                        2,
+                        nsg,
+                        nsg * BLOCK,
+                        n_vectors,
+                        n_blocks,
+                        stride,
+                        mask,
+                        buffered,
+                        None,
+                        SingleHooks::default(),
+                    );
+                    for (j, &qi) in short_q.iter().enumerate() {
+                        sc[qi * s_len..(qi + 1) * s_len]
+                            .copy_from_slice(&sub_sc[j * s_len..(j + 1) * s_len]);
+                        short[qi * s_len..(qi + 1) * s_len]
+                            .copy_from_slice(&sub_ids[j * s_len..(j + 1) * s_len]);
+                    }
+                } else if !short_q.is_empty() {
+                    (sc, short) = scan_with_luts(
+                        &sign_luts,
+                        nq,
+                        blocked_codes,
+                        vec_scales,
+                        2,
+                        nsg,
+                        nsg * BLOCK,
+                        n_vectors,
+                        n_blocks,
+                        stride,
+                        mask,
+                        buffered,
+                        None,
+                        SingleHooks {
+                            k_hint: if bits == 4 { k } else { 0 },
+                            seed_late: None,
+                            owner_first: None,
+                            post_range: in_range_refine
+                                .then_some(&refine_range as &(dyn Fn(&mut [(f32, u64)]) + Sync)),
+                        },
+                    );
+                }
+                // Both come back `s_len` wide (see `scan_with_luts`).
+                (0..nq)
+                    .into_par_iter()
+                    .map(|qi| {
+                        short[qi * s_len..(qi + 1) * s_len]
+                            .iter()
+                            .zip(&sc[qi * s_len..(qi + 1) * s_len])
+                            .filter(|(&i, _)| i >= 0 && (i as usize) < n_vectors)
+                            // In-range refine already handed back plain scores
+                            // (`refine_range`); only the scan's own are centred.
+                            .map(|(&i, &s)| {
+                                (
+                                    i as usize,
+                                    if in_range_refine {
+                                        s
+                                    } else {
+                                        plain_score(i as usize, s)
+                                    },
+                                )
+                            })
+                            .collect()
+                    })
+                    .collect()
+            }
+        };
         let ids = shortlist();
         // A path that never reached the owning worker's hook (a small
         // index, a mask, everything rescored) builds the tables here.
@@ -4330,7 +4646,10 @@ pub(crate) fn search(
         // three, the rerank below runs the second pass on what is kept.
         let first_done = in_range_refine;
         let (ids, refine) = if in_range_refine {
-            let keep = refine.as_ref().map_or(usize::MAX, |r| if n_low > 1 { r.mid_len } else { r.t_len });
+            let keep =
+                refine
+                    .as_ref()
+                    .map_or(usize::MAX, |r| if n_low > 1 { r.mid_len } else { r.t_len });
             let ids = ids
                 .into_iter()
                 .map(|mut v| {
@@ -4348,14 +4667,36 @@ pub(crate) fn search(
             (ids, refine)
         };
         return rerank_legacy(
-            exact_luts, exact4, &ids, refine.as_ref(), first_done, nq, blocked_codes, low_rows,
-            vec_scales, dim / 8, n_low, k,
+            exact_luts,
+            exact4,
+            &ids,
+            refine.as_ref(),
+            first_done,
+            nq,
+            blocked_codes,
+            low_rows,
+            vec_scales,
+            dim / 8,
+            n_low,
+            k,
         );
     }
 
     scan_with_luts(
-        &query_luts, nq, blocked_codes, vec_scales, bits, n_byte_groups, n_byte_groups * BLOCK,
-        n_vectors, n_blocks, k, mask, false, None, SingleHooks::default(),
+        &query_luts,
+        nq,
+        blocked_codes,
+        vec_scales,
+        bits,
+        n_byte_groups,
+        n_byte_groups * BLOCK,
+        n_vectors,
+        n_blocks,
+        k,
+        mask,
+        false,
+        None,
+        SingleHooks::default(),
     )
 }
 
@@ -4512,7 +4853,11 @@ fn pool_map_spin<R: Send>(
     });
     slots
         .into_iter()
-        .map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner()).expect("every item ran"))
+        .map(|m| {
+            m.into_inner()
+                .unwrap_or_else(|e| e.into_inner())
+                .expect("every item ran")
+        })
         .collect()
 }
 
@@ -4565,7 +4910,11 @@ fn planes_rescore_len(k: usize, bits: usize) -> usize {
     // inside its first 1.4k on all three gate corpora (LOG_search.md P1).
     // H5: floors 64, from 32 (see `planes_mid_len`; at 2 bits the floor
     // carries k = 10 with the wider shortlist).
-    if bits == 4 { (3 * k / 2).max(64) } else { (2 * k).max(64) }
+    if bits == 4 {
+        (3 * k / 2).max(64)
+    } else {
+        (2 * k).max(64)
+    }
 }
 
 /// Bits of a query coordinate's magnitude the refine pass keeps.
@@ -4614,7 +4963,11 @@ pub(crate) fn build_low_planes_scalar(q_rot_row: &[f32], m: f32, dim: usize) -> 
     let mut masks = vec![0u8; n_bytes.div_ceil(LOW_CHUNK) * 2 * LOW_BITS * LOW_CHUNK];
     let top = ((1u32 << LOW_BITS) - 1) as f32;
     let q_max = q_rot_row[..dim].iter().fold(0.0f32, |a, &q| a.max(q.abs()));
-    let inv = if q_max > 0.0 && q_max.is_finite() { top / q_max } else { 0.0 };
+    let inv = if q_max > 0.0 && q_max.is_finite() {
+        top / q_max
+    } else {
+        0.0
+    };
     let mut sum_w = 0i32;
     for (i, &q) in q_rot_row[..dim].iter().enumerate() {
         let w = ((q.abs() * inv + 0.5) as u32).min(top as u32);
@@ -4634,7 +4987,12 @@ pub(crate) fn build_low_planes_scalar(q_rot_row: &[f32], m: f32, dim: usize) -> 
             }
         }
     }
-    LowPlanes { masks, unit: if inv > 0.0 { m / inv } else { 0.0 }, sum_w, row_len: n_bytes }
+    LowPlanes {
+        masks,
+        unit: if inv > 0.0 { m / inv } else { 0.0 },
+        sum_w,
+        row_len: n_bytes,
+    }
 }
 
 pub(crate) fn build_low_planes(q_rot_row: &[f32], m: f32, dim: usize) -> LowPlanes {
@@ -4649,11 +5007,21 @@ pub(crate) fn build_low_planes(q_rot_row: &[f32], m: f32, dim: usize) -> LowPlan
         let mut masks = vec![0u8; n_bytes.div_ceil(LOW_CHUNK) * 2 * LOW_BITS * LOW_CHUNK];
         let top = ((1u32 << LOW_BITS) - 1) as f32;
         let q_max = q_rot_row[..dim].iter().fold(0.0f32, |a, &q| a.max(q.abs()));
-        let inv = if q_max > 0.0 && q_max.is_finite() { top / q_max } else { 0.0 };
+        let inv = if q_max > 0.0 && q_max.is_finite() {
+            top / q_max
+        } else {
+            0.0
+        };
         // SAFETY: features detected; `masks` holds a full group for every
         // `LOW_CHUNK` bytes and `dim % 16 == 0` keeps every load in `q`.
-        let sum_w = unsafe { build_low_masks_avx512(&q_rot_row[..dim], inv, top as u32, &mut masks) };
-        return LowPlanes { masks, unit: if inv > 0.0 { m / inv } else { 0.0 }, sum_w, row_len: n_bytes };
+        let sum_w =
+            unsafe { build_low_masks_avx512(&q_rot_row[..dim], inv, top as u32, &mut masks) };
+        return LowPlanes {
+            masks,
+            unit: if inv > 0.0 { m / inv } else { 0.0 },
+            sum_w,
+            row_len: n_bytes,
+        };
     }
     build_low_planes_scalar(q_rot_row, m, dim)
 }
@@ -4689,7 +5057,10 @@ unsafe fn build_low_masks_avx512(q: &[f32], inv: f32, top: u32, masks: &mut [u8]
         let x = _mm512_loadu_ps(q.as_ptr().add(c * 8));
         // The scalar build's arithmetic, lane for lane: trunc(|q| * inv + 0.5).
         let a = _mm512_andnot_ps(sign_bit, x);
-        let w = _mm512_min_epi32(_mm512_cvttps_epi32(_mm512_add_ps(_mm512_mul_ps(a, invv), half)), topv);
+        let w = _mm512_min_epi32(
+            _mm512_cvttps_epi32(_mm512_add_ps(_mm512_mul_ps(a, invv), half)),
+            topv,
+        );
         let neg: __mmask16 = _mm512_cmp_ps_mask(x, zerof, _CMP_LT_OQ);
         sum = _mm512_add_epi32(sum, _mm512_mask_sub_epi32(w, neg, zero, w));
         let base = (c / LOW_CHUNK) * 2 * LOW_BITS * LOW_CHUNK + c % LOW_CHUNK;
@@ -4809,7 +5180,10 @@ unsafe fn low_dot_neon(masks: &[u8], row: &[u8]) -> i64 {
             let mut hi = vdupq_n_s8(0);
             for b in 0..LOW_BITS {
                 let pos = vcntq_u8(vandq_u8(l, vld1q_u8(group.add(b * LOW_CHUNK + j))));
-                let neg = vcntq_u8(vandq_u8(l, vld1q_u8(group.add((LOW_BITS + b) * LOW_CHUNK + j))));
+                let neg = vcntq_u8(vandq_u8(
+                    l,
+                    vld1q_u8(group.add((LOW_BITS + b) * LOW_CHUNK + j)),
+                ));
                 let d = vreinterpretq_s8_u8(vsubq_u8(pos, neg));
                 if b < 3 {
                     lo = vaddq_s8(lo, vshlq_s8(d, vdupq_n_s8(b as i8)));
@@ -4860,14 +5234,20 @@ const RANK_BATCH: usize = 32;
 /// instead of a burst of 32.
 #[inline]
 fn rank_step(n_low: usize) -> usize {
-    if cfg!(target_arch = "aarch64") && n_low > 1 { RANK_BATCH } else { 8 }
+    if cfg!(target_arch = "aarch64") && n_low > 1 {
+        RANK_BATCH
+    } else {
+        8
+    }
 }
 
 /// Sixteen 16-byte rows -> sixteen columns: `out[j]` holds byte `j` of each
 /// row, in row order.
 #[cfg(target_arch = "aarch64")]
 #[inline(always)]
-unsafe fn transpose16_neon(r: &[std::arch::aarch64::uint8x16_t; 16]) -> [std::arch::aarch64::uint8x16_t; 16] {
+unsafe fn transpose16_neon(
+    r: &[std::arch::aarch64::uint8x16_t; 16],
+) -> [std::arch::aarch64::uint8x16_t; 16] {
     use std::arch::aarch64::*;
     let z = vdupq_n_u8(0);
     // Bytes of row pairs, then of row quads, then of row octets, then all.
@@ -4878,8 +5258,14 @@ unsafe fn transpose16_neon(r: &[std::arch::aarch64::uint8x16_t; 16]) -> [std::ar
     }
     let mut q = [[z; 4]; 4];
     for i in 0..4 {
-        let (a0, a1) = (vreinterpretq_u16_u8(a[2 * i]), vreinterpretq_u16_u8(a[2 * i + 1]));
-        let (b0, b1) = (vreinterpretq_u16_u8(b[2 * i]), vreinterpretq_u16_u8(b[2 * i + 1]));
+        let (a0, a1) = (
+            vreinterpretq_u16_u8(a[2 * i]),
+            vreinterpretq_u16_u8(a[2 * i + 1]),
+        );
+        let (b0, b1) = (
+            vreinterpretq_u16_u8(b[2 * i]),
+            vreinterpretq_u16_u8(b[2 * i + 1]),
+        );
         q[0][i] = vreinterpretq_u8_u16(vzip1q_u16(a0, a1));
         q[1][i] = vreinterpretq_u8_u16(vzip2q_u16(a0, a1));
         q[2][i] = vreinterpretq_u8_u16(vzip1q_u16(b0, b1));
@@ -4890,7 +5276,10 @@ unsafe fn transpose16_neon(r: &[std::arch::aarch64::uint8x16_t; 16]) -> [std::ar
         // `quad[i]`: columns 4c..4c+4 of rows 4i..4i+4.
         let mut o = [[z; 2]; 2];
         for i in 0..2 {
-            let (x0, x1) = (vreinterpretq_u32_u8(quad[2 * i]), vreinterpretq_u32_u8(quad[2 * i + 1]));
+            let (x0, x1) = (
+                vreinterpretq_u32_u8(quad[2 * i]),
+                vreinterpretq_u32_u8(quad[2 * i + 1]),
+            );
             o[0][i] = vreinterpretq_u8_u32(vzip1q_u32(x0, x1));
             o[1][i] = vreinterpretq_u8_u32(vzip2q_u32(x0, x1));
         }
@@ -4909,7 +5298,13 @@ unsafe fn transpose16_neon(r: &[std::arch::aarch64::uint8x16_t; 16]) -> [std::ar
 /// position) — what the sign scan computes for a block, on rows gathered
 /// from anywhere. `rows[i]` is row `i`'s offset in `low`.
 #[cfg(target_arch = "aarch64")]
-pub(crate) unsafe fn table_sums_neon(t: &[u8], low: &[u8], nsg: usize, rows: &[usize], out: &mut [u32; RANK_BATCH]) {
+pub(crate) unsafe fn table_sums_neon(
+    t: &[u8],
+    low: &[u8],
+    nsg: usize,
+    rows: &[usize],
+    out: &mut [u32; RANK_BATCH],
+) {
     use std::arch::aarch64::*;
     debug_assert!(rows.len() <= RANK_BATCH && t.len() >= nsg * 32);
     let z = vdupq_n_u8(0);
@@ -4936,7 +5331,10 @@ pub(crate) unsafe fn table_sums_neon(t: &[u8], low: &[u8], nsg: usize, rows: &[u
             for (h, col) in cols.iter().enumerate() {
                 let x = col[j];
                 // Each entry is at most 127, so the pair fits a byte.
-                let sum = vaddq_u8(vqtbl1q_u8(thi, vshrq_n_u8(x, 4)), vqtbl1q_u8(tlo, vandq_u8(x, nib)));
+                let sum = vaddq_u8(
+                    vqtbl1q_u8(thi, vshrq_n_u8(x, 4)),
+                    vqtbl1q_u8(tlo, vandq_u8(x, nib)),
+                );
                 acc16[2 * h] = vaddw_u8(acc16[2 * h], vget_low_u8(sum));
                 acc16[2 * h + 1] = vaddw_high_u8(acc16[2 * h + 1], sum);
             }
@@ -4961,7 +5359,14 @@ pub(crate) unsafe fn table_sums_neon(t: &[u8], low: &[u8], nsg: usize, rows: &[u
 /// first) for each of `vs` (at most [`RANK_BATCH`]): a set bit counts its
 /// coordinate, a clear one its negative.
 #[inline]
-fn plane_terms(r: &Refine<'_>, qi: usize, low: &[u8], vs: &[usize], plane: usize, out: &mut [f32; RANK_BATCH]) {
+fn plane_terms(
+    r: &Refine<'_>,
+    qi: usize,
+    low: &[u8],
+    vs: &[usize],
+    plane: usize,
+    out: &mut [f32; RANK_BATCH],
+) {
     debug_assert!(vs.len() <= RANK_BATCH);
     #[cfg(target_arch = "aarch64")]
     if r.n_low > 1 {
@@ -5000,7 +5405,14 @@ fn plane_terms(r: &Refine<'_>, qi: usize, low: &[u8], vs: &[usize], plane: usize
 /// H100, first ranking pass: each candidate's sign-plane score becomes an
 /// estimate of its exact score from the sign plane and the top low plane
 /// (the only one at 2 bits), reweighted to the levels' `alpha1` / `beta1`.
-fn rank_first(r: &Refine<'_>, qi: usize, low: &[u8], nsg: usize, cands: &mut [(usize, f32)], vec_scales: &[f32]) {
+fn rank_first(
+    r: &Refine<'_>,
+    qi: usize,
+    low: &[u8],
+    nsg: usize,
+    cands: &mut [(usize, f32)],
+    vec_scales: &[f32],
+) {
     rank_first_keep(r, qi, low, nsg, cands, vec_scales, None);
 }
 
@@ -5144,9 +5556,15 @@ fn round_half_away_f32(x: f32) -> f32 {
 #[inline]
 fn quantise_tables(float_vals: &[f32], mins: &[f32], inv_scale: f32, max_lut: f32, out: &mut [u8]) {
     debug_assert!((0.0..=255.0).contains(&max_lut));
-    for ((chunk, o), &m) in float_vals.chunks_exact(16).zip(out.chunks_exact_mut(16)).zip(mins) {
+    for ((chunk, o), &m) in float_vals
+        .chunks_exact(16)
+        .zip(out.chunks_exact_mut(16))
+        .zip(mins)
+    {
         for (o, &v) in o.iter_mut().zip(chunk) {
-            let r = round_half_away_f32((v - m) * inv_scale).max(0.0).min(max_lut);
+            let r = round_half_away_f32((v - m) * inv_scale)
+                .max(0.0)
+                .min(max_lut);
             // SAFETY: `r` is in `0.0..=max_lut <= 255.0` and not NaN.
             *o = unsafe { r.to_int_unchecked::<u8>() };
         }
@@ -5162,7 +5580,12 @@ const SIGN_LUT_CAP_NEON: f32 = 31.0;
 /// first dim in the top bit), the low nibble the second. Entry `p` is
 /// `sum_j (+-m) * q[d + j]`, quantised to u8 exactly as the 2-bit tables
 /// are, so every kernel that scores those scores these.
-pub(crate) fn build_sign_lut(q_rot_row: &[f32], m: f32, dim: usize, deferred: bool) -> QueryNeonLut {
+pub(crate) fn build_sign_lut(
+    q_rot_row: &[f32],
+    m: f32,
+    dim: usize,
+    deferred: bool,
+) -> QueryNeonLut {
     let n_groups = dim / 8;
     let mut float_vals = vec![0.0f32; n_groups * 32];
     let mut uint8_luts = vec![0u8; n_groups * 32];
@@ -5172,7 +5595,12 @@ pub(crate) fn build_sign_lut(q_rot_row: &[f32], m: f32, dim: usize, deferred: bo
     for g in 0..n_groups {
         for half in 0..2 {
             let d = g * 8 + half * 4;
-            let p = [q_rot_row[d] * m, q_rot_row[d + 1] * m, q_rot_row[d + 2] * m, q_rot_row[d + 3] * m];
+            let p = [
+                q_rot_row[d] * m,
+                q_rot_row[d + 1] * m,
+                q_rot_row[d + 2] * m,
+                q_rot_row[d + 3] * m,
+            ];
             let out = &mut float_vals[g * 32 + half * 16..g * 32 + half * 16 + 16];
             // H104: a pattern is a pair of dims' signs twice over, so the
             // 16 entries are 4 + 4 pair sums added crosswise, and their
@@ -5199,8 +5627,16 @@ pub(crate) fn build_sign_lut(q_rot_row: &[f32], m: f32, dim: usize, deferred: bo
     // Batches keep the 7-bit table: their kernel does not defer (see
     // `score_sign_block_neon`), and the refine pass reads these tables.
     let max_lut: f32 = if deferred { SIGN_LUT_CAP_NEON } else { 127.0 };
-    let scale = if max_span > 0.0 { max_span / max_lut } else { 1.0 };
-    let (scale, inv_scale) = if scale >= f32::MIN_POSITIVE { (scale, 1.0 / scale) } else { (1.0, 1.0) };
+    let scale = if max_span > 0.0 {
+        max_span / max_lut
+    } else {
+        1.0
+    };
+    let (scale, inv_scale) = if scale >= f32::MIN_POSITIVE {
+        (scale, 1.0 / scale)
+    } else {
+        (1.0, 1.0)
+    };
     quantise_tables(&float_vals, &mins, inv_scale, max_lut, &mut uint8_luts);
     QueryNeonLut {
         #[cfg(target_arch = "x86_64")]
@@ -5322,7 +5758,10 @@ fn legacy_score(
         // `lane < BLOCK`; `g < nsg == low.len()`; and each table index is
         // at most `g * 64 + 63 < nsg * 64 == t.len()`.
         let (sb, lb) = unsafe {
-            (*blk.get_unchecked(crate::pack::planes_slot(g, lane)), *low.get_unchecked(g))
+            (
+                *blk.get_unchecked(crate::pack::planes_slot(g, lane)),
+                *low.get_unchecked(g),
+            )
         };
         let c0 = comb[((sb & 0xF0) | (lb >> 4)) as usize];
         let c1 = comb[(((sb & 15) << 4) | (lb & 15)) as usize];
@@ -5376,7 +5815,13 @@ impl Exact4 {
             let src = (g / 4) * 8 + g % 4 + if d % 2 == 0 { 4 } else { 0 };
             w[(d / 8) * 8 + 7 - d % 8] = pd.weights[src];
         }
-        Exact4 { w, levels: pd.levels, zero: pd.zero, scale: pd.scale, bias: pd.bias }
+        Exact4 {
+            w,
+            levels: pd.levels,
+            zero: pd.zero,
+            scale: pd.scale,
+            bias: pd.bias,
+        }
     }
 }
 
@@ -5415,7 +5860,10 @@ pub(crate) fn exact4_sum_scalar(e: &Exact4, sign: &[u8], low: &[u8], nsg: usize,
     let mut sum = 0i32;
     for c in 0..nsg {
         let codes = exact4_codes(
-            blk[crate::pack::planes_slot(c, lane)], row[2 * nsg + c], row[nsg + c], row[c],
+            blk[crate::pack::planes_slot(c, lane)],
+            row[2 * nsg + c],
+            row[nsg + c],
+            row[c],
         );
         for b in 0..8 {
             sum += e.w[c * 8 + b] as i32 * e.levels[((codes >> (8 * b)) & 15) as usize] as i32;
@@ -5471,18 +5919,34 @@ unsafe fn exact4_sum_avx512(e: &Exact4, sign: &[u8], low: &[u8], nsg: usize, v: 
         _mm512_broadcast_i32x4(_mm_loadu_si128(e.levels.as_ptr() as *const __m128i)),
         _mm512_set1_epi8(-128),
     );
-    let (b8, b4, b2, b1) =
-        (_mm512_set1_epi8(8), _mm512_set1_epi8(4), _mm512_set1_epi8(2), _mm512_set1_epi8(1));
+    let (b8, b4, b2, b1) = (
+        _mm512_set1_epi8(8),
+        _mm512_set1_epi8(4),
+        _mm512_set1_epi8(2),
+        _mm512_set1_epi8(1),
+    );
     let mut acc = _mm512_setzero_si512();
     let mut c = 0usize;
     while c < nsg {
         // Eight bytes of each plane, or the last four.
         let wide = c + 8 <= nsg;
         let rd = |p: *const u8| -> u64 {
-            if wide { (p as *const u64).read_unaligned() } else { (p as *const u32).read_unaligned() as u64 }
+            if wide {
+                (p as *const u64).read_unaligned()
+            } else {
+                (p as *const u32).read_unaligned() as u64
+            }
         };
-        let ks = if wide { quad(c / 4) as u64 | ((quad(c / 4 + 1) as u64) << 32) } else { quad(c / 4) as u64 };
-        let (k2, k1, k0) = (rd(row.add(2 * nsg + c)), rd(row.add(nsg + c)), rd(row.add(c)));
+        let ks = if wide {
+            quad(c / 4) as u64 | ((quad(c / 4 + 1) as u64) << 32)
+        } else {
+            quad(c / 4) as u64
+        };
+        let (k2, k1, k0) = (
+            rd(row.add(2 * nsg + c)),
+            rd(row.add(nsg + c)),
+            rd(row.add(c)),
+        );
         let codes = _mm512_or_si512(
             _mm512_or_si512(_mm512_maskz_mov_epi8(ks, b8), _mm512_maskz_mov_epi8(k2, b4)),
             _mm512_or_si512(_mm512_maskz_mov_epi8(k1, b2), _mm512_maskz_mov_epi8(k0, b1)),
@@ -5608,7 +6072,9 @@ fn rerank_legacy(
                             } else {
                                 let mut both: Vec<((usize, f32), f32)> =
                                     est.iter().copied().zip(tops.iter().copied()).collect();
-                                both.select_nth_unstable_by(r.mid_len - 1, |a, b| by_score(&a.0, &b.0));
+                                both.select_nth_unstable_by(r.mid_len - 1, |a, b| {
+                                    by_score(&a.0, &b.0)
+                                });
                                 both.truncate(r.mid_len);
                                 est = both.iter().map(|b| b.0).collect();
                                 tops = both.iter().map(|b| b.1).collect();
@@ -5620,12 +6086,25 @@ fn rerank_legacy(
                         if one_query_par && est.len() * nsg >= STAGE2_POOL_WORK {
                             let chunk = est.len().div_ceil(rayon::current_num_threads());
                             let known = (!tops.is_empty()).then_some(tops.as_slice());
-                            let parts = pool_map_spin(est.len().div_ceil(chunk), None, None, &|ci: usize| {
-                                let (a, b) = (ci * chunk, ((ci + 1) * chunk).min(est.len()));
-                                let mut part = est[a..b].to_vec();
-                                rank_full_known(r, qi, low, nsg, &mut part, vec_scales, known.map(|t| &t[a..b]));
-                                part
-                            });
+                            let parts = pool_map_spin(
+                                est.len().div_ceil(chunk),
+                                None,
+                                None,
+                                &|ci: usize| {
+                                    let (a, b) = (ci * chunk, ((ci + 1) * chunk).min(est.len()));
+                                    let mut part = est[a..b].to_vec();
+                                    rank_full_known(
+                                        r,
+                                        qi,
+                                        low,
+                                        nsg,
+                                        &mut part,
+                                        vec_scales,
+                                        known.map(|t| &t[a..b]),
+                                    );
+                                    part
+                                },
+                            );
                             est = parts.into_iter().flatten().collect();
                         } else {
                             let known = (!tops.is_empty()).then_some(tops.as_slice());
@@ -5643,17 +6122,18 @@ fn rerank_legacy(
             };
             // One query has no query axis to spread over, so its shortlist
             // is the parallel axis instead.
-            let mut cands: Vec<(f32, i64)> = if one_query_par && list.len() * nsg >= RESCORE_POOL_WORK {
-                let chunk = list.len().div_ceil(rayon::current_num_threads());
-                pool_map_spin(list.len().div_ceil(chunk), None, None, &|ci: usize| {
-                    score_ids(&list[ci * chunk..((ci + 1) * chunk).min(list.len())])
-                })
-                .into_iter()
-                .flatten()
-                .collect()
-            } else {
-                score_ids(list)
-            };
+            let mut cands: Vec<(f32, i64)> =
+                if one_query_par && list.len() * nsg >= RESCORE_POOL_WORK {
+                    let chunk = list.len().div_ceil(rayon::current_num_threads());
+                    pool_map_spin(list.len().div_ceil(chunk), None, None, &|ci: usize| {
+                        score_ids(&list[ci * chunk..((ci + 1) * chunk).min(list.len())])
+                    })
+                    .into_iter()
+                    .flatten()
+                    .collect()
+                } else {
+                    score_ids(list)
+                };
             cands.sort_unstable_by(|a, b| {
                 b.0.partial_cmp(&a.0)
                     .unwrap_or(std::cmp::Ordering::Equal)
@@ -5712,7 +6192,11 @@ fn scan_with_luts(
     // seven block ranges instead of two and an even last wave (P47). x86
     // keeps the coarser split it has always preferred (H6, H101, H107).
     let k_cap = if buffered && cfg!(target_arch = "aarch64") {
-        if hooks.k_hint > 0 { hooks.k_hint } else { (k / 25).max(1) }
+        if hooks.k_hint > 0 {
+            hooks.k_hint
+        } else {
+            (k / 25).max(1)
+        }
     } else {
         k
     };
@@ -5784,29 +6268,66 @@ fn scan_with_luts(
                 if let Some(pd) = lut.pd.as_ref() {
                     if let Some(a) = vm8_single.as_deref() {
                         score_block_vm8_single(
-                            codes, pd, a, b * block_bytes, n_byte_groups,
-                            scales_slice, base, range_vecs, &mut out,
+                            codes,
+                            pd,
+                            a,
+                            b * block_bytes,
+                            n_byte_groups,
+                            scales_slice,
+                            base,
+                            range_vecs,
+                            &mut out,
                         );
                     } else {
                         score_block_permute_dot_neon::<1>(
-                            codes, &[pd], b * block_bytes, n_byte_groups,
-                            scales_slice, base, range_vecs, &mut out,
+                            codes,
+                            &[pd],
+                            b * block_bytes,
+                            n_byte_groups,
+                            scales_slice,
+                            base,
+                            range_vecs,
+                            &mut out,
                         );
                     }
                 } else if lut.pd2.is_some() {
                     score_2bit_block_vm8_neon(
-                        codes, &lut.uint8_luts, b * block_bytes, n_byte_groups,
-                        lut.scale, lut.bias, scales_slice, base, range_vecs, &mut out[0],
+                        codes,
+                        &lut.uint8_luts,
+                        b * block_bytes,
+                        n_byte_groups,
+                        lut.scale,
+                        lut.bias,
+                        scales_slice,
+                        base,
+                        range_vecs,
+                        &mut out[0],
                     );
                 } else if buffered {
                     score_sign_block_neon(
-                        codes, &lut.uint8_luts, b * block_bytes, n_byte_groups,
-                        lut.scale, lut.bias, scales_slice, base, range_vecs, &mut out[0],
+                        codes,
+                        &lut.uint8_luts,
+                        b * block_bytes,
+                        n_byte_groups,
+                        lut.scale,
+                        lut.bias,
+                        scales_slice,
+                        base,
+                        range_vecs,
+                        &mut out[0],
                     );
                 } else {
                     score_4bit_block_neon(
-                        codes, &lut.uint8_luts, b * block_bytes, n_byte_groups,
-                        lut.scale, lut.bias, scales_slice, base, range_vecs, &mut out[0],
+                        codes,
+                        &lut.uint8_luts,
+                        b * block_bytes,
+                        n_byte_groups,
+                        lut.scale,
+                        lut.bias,
+                        scales_slice,
+                        base,
+                        range_vecs,
+                        &mut out[0],
                     );
                 }
             }
@@ -5826,7 +6347,11 @@ fn scan_with_luts(
                 if block_max <= heap_min {
                     continue;
                 }
-                let allowed = if MASKED { block_mask_word(mask, base) } else { u32::MAX };
+                let allowed = if MASKED {
+                    block_mask_word(mask, base)
+                } else {
+                    u32::MAX
+                };
                 for (lane, &s) in out[0][..end - base].iter().enumerate() {
                     if s > heap_min && (allowed >> lane) & 1 != 0 {
                         heap.push((s, (base + lane) as u64));
@@ -5954,7 +6479,11 @@ fn scan_with_luts(
         // loss is not steal-starvation.
         // H106: a buffered (sign-plane) scan on a pool is cut finer than one
         // range per thread; items are claimed, so a late helper takes fewer.
-        let pieces = if buffered && n_threads > 1 { PLANES_PIECES_PER_WORKER } else { 1 };
+        let pieces = if buffered && n_threads > 1 {
+            PLANES_PIECES_PER_WORKER
+        } else {
+            1
+        };
         let blocks_per_range = block_range_stride(n_blocks, n_threads * pieces);
         let ranges: Vec<usize> = (0..n_blocks).step_by(blocks_per_range).collect();
         let seed_cell = std::sync::atomic::AtomicU32::new(heap_min0.to_bits());
@@ -5965,7 +6494,10 @@ fn scan_with_luts(
         };
         let mut candidates: Vec<(f32, u64)> = pool_map_spin(
             ranges.len(),
-            hooks.seed_late.is_some().then_some(&seed_pre as &(dyn Fn() + Sync)),
+            hooks
+                .seed_late
+                .is_some()
+                .then_some(&seed_pre as &(dyn Fn() + Sync)),
             hooks.owner_first,
             &|ri: usize| {
                 let block_start = ranges[ri];
@@ -5986,13 +6518,31 @@ fn scan_with_luts(
                 // slower unmasked at one thread.
                 let heap = if mask_slice.is_some() {
                     scan_range_neon::<true>(
-                        codes, lut, n_byte_groups, scales_slice, block_bytes,
-                        range_blocks, range_vecs, k, mask_slice, buffered, heap_min0,
+                        codes,
+                        lut,
+                        n_byte_groups,
+                        scales_slice,
+                        block_bytes,
+                        range_blocks,
+                        range_vecs,
+                        k,
+                        mask_slice,
+                        buffered,
+                        heap_min0,
                     )
                 } else {
                     scan_range_neon::<false>(
-                        codes, lut, n_byte_groups, scales_slice, block_bytes,
-                        range_blocks, range_vecs, k, None, buffered, heap_min0,
+                        codes,
+                        lut,
+                        n_byte_groups,
+                        scales_slice,
+                        block_bytes,
+                        range_blocks,
+                        range_vecs,
+                        k,
+                        None,
+                        buffered,
+                        heap_min0,
                     )
                 };
                 let mut v = heap
@@ -6003,10 +6553,11 @@ fn scan_with_luts(
                     f(&mut v);
                 }
                 v
-            })
-            .into_iter()
-            .flatten()
-            .collect();
+            },
+        )
+        .into_iter()
+        .flatten()
+        .collect();
         if buffered {
             buffered_select(&mut candidates, k);
         }
@@ -6035,343 +6586,457 @@ fn scan_with_luts(
     let results = {
         if nq == 1 && n_blocks >= SINGLE_QUERY_PARALLEL_MIN_BLOCKS {
             vec![search_single_query_block_parallel_neon(
-                blocked_codes, &query_luts[0], n_byte_groups, vec_scales,
-                n_vectors, n_blocks, k, mask, buffered, block_bytes, seed_of(0), hooks,
+                blocked_codes,
+                &query_luts[0],
+                n_byte_groups,
+                vec_scales,
+                n_vectors,
+                n_blocks,
+                k,
+                mask,
+                buffered,
+                block_bytes,
+                seed_of(0),
+                hooks,
             )]
         } else {
-        // ARM: 4-query fused scoring (shares code loads + nibble splits
-        // across queries), parallelized over 2D (query-quad × block-range)
-        // tiles. 1D quad partitioning gives ~nq/4 ragged tasks; with ~8-10
-        // workers the tail round idles much of the pool. Splitting the
-        // block axis smooths the schedule. Each tile's per-query top-k
-        // candidates merge with the same (score desc, index asc) order the
-        // single-query block-parallel path uses, so results are identical
-        // to a serial scan. A 1-thread pool gets exactly one range —
-        // identical work and visit order to the serial scan.
-        // Batch width. Permute-dot shares the whole per-register unpack
-        // (load, mask, shift, two TBL) across the batch and adds only two
-        // SDOT per query, so a wider batch raises the fraction of the SIMD
-        // stream doing useful MACs. H29 tried 8 and lost to register
-        // spills; quarter-block accumulators (2 per query) and indexed
-        // weights (1 register per query per two quads) bring the working
-        // set to 24 of 32, which is what makes 8 fit. See LOG_search.md H32.
-        let pd_batched = query_luts.first().is_some_and(|l| l.pd.is_some() || l.pd2.is_some());
-        let pd2_batched = query_luts.first().is_some_and(|l| l.pd2.is_some());
-        // H84: batch width re-test. H40 refuted 12 and 16 on the 4-group
-        // SMMLA kernel, where NQ=12 needed 24 accumulators. vm8's
-        // eighth-blocks (H41) need NP*2 = 12, and 100/12 = 9 sweeps over
-        // the code array against 12.5 — 28% less traffic, against the 14.2%
-        // of cycles P39 still attributes to memory stalls.
-        // Batch width, stepped down to a width the dispatch actually has
-        // an arm for. `tiles` chunks queries by `qbs`, and any chunk whose
-        // size has no `pd_scan!` arm falls to the per-query tail — so a
-        // fixed 12 sends nq=10 through as one unbatched chunk of ten.
-        // Measured: nq=10 cost 39.83 ms that way against 18.06 ms when the
-        // width was 8 (chunks of 8 + 2). Stepping down keeps every nq on a
-        // batched path for all but its remainder. See H90.
-        let qbs: usize = if !pd_batched {
-            4
-        } else if nq >= 12 {
-            12
-        } else if nq >= 8 {
-            8
-        } else {
-            4
-        };
-        /// Widest batch any path here takes; sizes the per-batch scratch.
-        const QBS_MAX: usize = 12;
-        /// The LUT kernel's fixed width.
-        const QBS_LUT: usize = 4;
-        // `.max(1)`: an empty query batch (nq == 0) is a legal no-op —
-        // main returns empty results for it — but it would otherwise be
-        // the divisor below and panic with a divide-by-zero. The tile
-        // loop is empty at nq == 0 either way, so the merge yields the
-        // same empty result.
-        let n_quads = nq.div_ceil(qbs).max(1);
-        let n_threads = rayon::current_num_threads().max(1);
-        let n_ranges = n_block_ranges(
-            nq, n_quads, n_blocks, n_vectors, k_cap, n_threads,
-            TILES_PER_THREAD_NEON,
-            // H14: at 2 bits a block is half its 4-bit bytes, so H69's floor
-            // of 512 makes ranges too small for the trade it was balancing —
-            // the swept optimum is 1024 (18.08 -> 17.70 ms at nq=100 MT, with
-            // 256 and 2048 both worse). 4-bit keeps its own measured 512.
-            if bits == 2 { MIN_TILE_BLOCKS_NEON * 2 } else { MIN_TILE_BLOCKS_NEON },
-            false,
-        );
-        let n_ranges = smooth_tile_count(n_ranges, n_quads, n_threads);
-        let blocks_per_range = n_blocks.div_ceil(n_ranges).max(1);
-        // Block-range-major, not query-quad-major. Same tile set either
-        // way — only the order rayon draws them in — but quad-major puts
-        // the tiles in flight at any moment in *different* block ranges,
-        // so the workers stream disjoint slices of the code array at
-        // once. Block-major keeps them inside one range, sharing those
-        // bytes in cache. Worth x1.019 arm / x1.004 x86 at nq=100
-        // (see benchmarks/hillclimb/LOG_search.md, H7/H9).
-        let tiles: Vec<(usize, usize)> = (0..n_blocks.max(1))
-            .step_by(blocks_per_range)
-            .flat_map(|b| (0..nq).step_by(qbs).map(move |q| (q, b)))
-            .collect();
-
-        let tile_results: Vec<(usize, Vec<Vec<(f32, u64)>>)> = tiles
-            .into_par_iter()
-            .map(|(qi_start, block_start)| {
-                let block_end = (block_start + blocks_per_range).min(n_blocks);
-                let qi_end = (qi_start + qbs).min(nq);
-                let batch_size = qi_end - qi_start;
-
-                // Fused scoring + top-k: no per-quad score matrix. Each block's
-                // 32 scores live on the stack and fold straight into the
-                // per-query heaps (block-ascending, lane-ascending — the same
-                // visit order as the old flat scan, so results are identical).
-                let mut heap_s = vec![vec![f32::NEG_INFINITY; k]; batch_size];
-                let mut heap_i = vec![vec![0u64; k]; batch_size];
-                let mut heap_sz = [0usize; QBS_MAX];
-                let mut heap_min: [f32; QBS_MAX] = std::array::from_fn(|i| {
-                    if qi_start + i < qi_end { seed_of(qi_start + i) } else { f32::NEG_INFINITY }
-                });
-                let mut heap_mi = [if buffered { HEAP_BUFFERED } else { 0usize }; QBS_MAX];
-
-                // One fused scan over this tile's blocks for a whole batch
-                // of queries. `$n` is a literal so the kernel's accumulator
-                // count stays a compile-time constant.
-                macro_rules! pd_scan {
-                    ($n:literal, $np:literal) => {{
-                        let pds: [&QueryPermuteDot; $n] = std::array::from_fn(|i| {
-                            let l = &query_luts[qi_start + i];
-                            l.pd.as_ref().or(l.pd2.as_ref()).expect("pd built for every query")
-                        });
-                        // One reshape of the batch's weights, reused by
-                        // every block below. Which reshape depends on the
-                        // layout in memory, which pack.rs decided at load
-                        // or encode time — the two must not disagree.
-                        let vm8 = crate::pack::vm8_for(bits, n_byte_groups);
-                        let a_buf = if pd2_batched {
-                            build_smmla_a_vm8_2bit::<$n>(&pds, n_byte_groups / 8)
-                        } else if vm8 {
-                            build_smmla_a_vm8::<$n>(&pds, n_byte_groups / 8)
-                        } else if have_i8mm() {
-                            build_smmla_a::<$n>(&pds, n_byte_groups / 4)
-                        } else {
-                            Vec::new()
-                        };
-                        let mut block_out = [[0.0f32; BLOCK]; $n];
-                        for block_idx in block_start..block_end {
-                            let base_vec = block_idx * BLOCK;
-                            if !block_has_allowed(mask, base_vec) {
-                                continue;
-                            }
-                            let block_offset = block_idx * block_bytes;
-                            let end_lane = (base_vec + BLOCK).min(n_vectors) - base_vec;
-                            unsafe {
-                                if pd2_batched {
-                                    score_block_smmla_vm8_2bit::<$n, $np>(
-                                        blocked_codes, &pds, &a_buf, block_offset,
-                                        n_byte_groups, vec_scales, base_vec, n_vectors,
-                                        &mut block_out,
-                                    );
-                                } else if vm8 {
-                                    score_block_smmla_vm8::<$n, $np>(
-                                        blocked_codes, &pds, &a_buf, block_offset,
-                                        n_byte_groups, vec_scales, base_vec, n_vectors,
-                                        &mut block_out,
-                                    );
-                                } else if a_buf.is_empty() {
-                                    score_block_permute_dot_neon::<$n>(
-                                        blocked_codes, &pds, block_offset, n_byte_groups,
-                                        vec_scales, base_vec, n_vectors, &mut block_out,
-                                    );
-                                } else {
-                                    score_block_permute_smmla_neon::<$n, $np>(
-                                        blocked_codes, &pds, &a_buf, block_offset,
-                                        n_byte_groups, vec_scales, base_vec, n_vectors,
-                                        &mut block_out,
-                                    );
-                                }
-                                for q in 0..$n {
-                                    neon_block_topk_update(
-                                        &block_out[q], base_vec, end_lane, mask, k,
-                                        &mut heap_s[q], &mut heap_i[q], &mut heap_sz[q],
-                                        &mut heap_min[q], &mut heap_mi[q],
-                                    );
-                                }
-                            }
-                        }
-                    }};
-                }
-
-                if pd_batched && batch_size == 12 {
-                    pd_scan!(12, 6)
-                } else if pd_batched && batch_size == 8 {
-                    pd_scan!(8, 4)
-                } else if pd_batched && batch_size == 4 {
-                    // A tail landing on the narrower width still gets a
-                    // fused scan rather than one query at a time.
-                    pd_scan!(4, 2)
-                } else if !pd_batched && batch_size == QBS_LUT {
-                    // Fast path: 4-query fused LUT kernel
-                    let lut_refs: [&[u8]; QBS_LUT] = [
-                        &query_luts[qi_start].uint8_luts,
-                        &query_luts[qi_start + 1].uint8_luts,
-                        &query_luts[qi_start + 2].uint8_luts,
-                        &query_luts[qi_start + 3].uint8_luts,
-                    ];
-                    let scales: [f32; QBS_LUT] = [
-                        query_luts[qi_start].scale,
-                        query_luts[qi_start + 1].scale,
-                        query_luts[qi_start + 2].scale,
-                        query_luts[qi_start + 3].scale,
-                    ];
-                    let biases: [f32; QBS_LUT] = [
-                        query_luts[qi_start].bias,
-                        query_luts[qi_start + 1].bias,
-                        query_luts[qi_start + 2].bias,
-                        query_luts[qi_start + 3].bias,
-                    ];
-                    let mut block_out = [[0.0f32; BLOCK]; QBS_LUT];
-                    for block_idx in block_start..block_end {
-                        let base_vec = block_idx * BLOCK;
-                        if !block_has_allowed(mask, base_vec) {
-                            // No allowed slot in the block: skipping it inserts
-                            // nothing, exactly like the old flat scan which left
-                            // NEG_INFINITY rows and mask-skipped every lane.
-                            continue;
-                        }
-                        let block_offset = block_idx * block_bytes;
-                        let end_lane = (base_vec + BLOCK).min(n_vectors) - base_vec;
-                        unsafe {
-                            score_4query_block_neon(
-                                blocked_codes, lut_refs, block_offset, n_byte_groups,
-                                scales, biases, vec_scales, base_vec, n_vectors,
-                                &mut block_out,
-                            );
-                            for q in 0..QBS_LUT {
-                                // H68: the helper's common case — heap full, whole block, no
-                                // lane above the heap minimum — tested here instead of behind
-                                // an out-of-line call with a stack frame, four times per block.
-                                // The helper is entered only when a lane can enter the heap and
-                                // runs the identical selection, so results are unchanged.
-                                if (heap_sz[q] >= k || heap_mi[q] == HEAP_BUFFERED) && end_lane == BLOCK {
-                                    use std::arch::aarch64::*;
-                                    let p = block_out[q].as_ptr();
-                                    let m0 = vmaxq_f32(vld1q_f32(p), vld1q_f32(p.add(4)));
-                                    let m1 = vmaxq_f32(vld1q_f32(p.add(8)), vld1q_f32(p.add(12)));
-                                    let m2 = vmaxq_f32(vld1q_f32(p.add(16)), vld1q_f32(p.add(20)));
-                                    let m3 = vmaxq_f32(vld1q_f32(p.add(24)), vld1q_f32(p.add(28)));
-                                    if vmaxvq_f32(vmaxq_f32(vmaxq_f32(m0, m1), vmaxq_f32(m2, m3))) <= heap_min[q] {
-                                        continue;
-                                    }
-                                }
-                                neon_block_topk_update(
-                                    &block_out[q], base_vec, end_lane, mask, k,
-                                    &mut heap_s[q], &mut heap_i[q], &mut heap_sz[q],
-                                    &mut heap_min[q], &mut heap_mi[q],
-                                );
-                            }
-                        }
-                    }
+            // ARM: 4-query fused scoring (shares code loads + nibble splits
+            // across queries), parallelized over 2D (query-quad × block-range)
+            // tiles. 1D quad partitioning gives ~nq/4 ragged tasks; with ~8-10
+            // workers the tail round idles much of the pool. Splitting the
+            // block axis smooths the schedule. Each tile's per-query top-k
+            // candidates merge with the same (score desc, index asc) order the
+            // single-query block-parallel path uses, so results are identical
+            // to a serial scan. A 1-thread pool gets exactly one range —
+            // identical work and visit order to the serial scan.
+            // Batch width. Permute-dot shares the whole per-register unpack
+            // (load, mask, shift, two TBL) across the batch and adds only two
+            // SDOT per query, so a wider batch raises the fraction of the SIMD
+            // stream doing useful MACs. H29 tried 8 and lost to register
+            // spills; quarter-block accumulators (2 per query) and indexed
+            // weights (1 register per query per two quads) bring the working
+            // set to 24 of 32, which is what makes 8 fit. See LOG_search.md H32.
+            let pd_batched = query_luts
+                .first()
+                .is_some_and(|l| l.pd.is_some() || l.pd2.is_some());
+            let pd2_batched = query_luts.first().is_some_and(|l| l.pd2.is_some());
+            // H84: batch width re-test. H40 refuted 12 and 16 on the 4-group
+            // SMMLA kernel, where NQ=12 needed 24 accumulators. vm8's
+            // eighth-blocks (H41) need NP*2 = 12, and 100/12 = 9 sweeps over
+            // the code array against 12.5 — 28% less traffic, against the 14.2%
+            // of cycles P39 still attributes to memory stalls.
+            // Batch width, stepped down to a width the dispatch actually has
+            // an arm for. `tiles` chunks queries by `qbs`, and any chunk whose
+            // size has no `pd_scan!` arm falls to the per-query tail — so a
+            // fixed 12 sends nq=10 through as one unbatched chunk of ten.
+            // Measured: nq=10 cost 39.83 ms that way against 18.06 ms when the
+            // width was 8 (chunks of 8 + 2). Stepping down keeps every nq on a
+            // batched path for all but its remainder. See H90.
+            let qbs: usize = if !pd_batched {
+                4
+            } else if nq >= 12 {
+                12
+            } else if nq >= 8 {
+                8
+            } else {
+                4
+            };
+            /// Widest batch any path here takes; sizes the per-batch scratch.
+            const QBS_MAX: usize = 12;
+            /// The LUT kernel's fixed width.
+            const QBS_LUT: usize = 4;
+            // `.max(1)`: an empty query batch (nq == 0) is a legal no-op —
+            // main returns empty results for it — but it would otherwise be
+            // the divisor below and panic with a divide-by-zero. The tile
+            // loop is empty at nq == 0 either way, so the merge yields the
+            // same empty result.
+            let n_quads = nq.div_ceil(qbs).max(1);
+            let n_threads = rayon::current_num_threads().max(1);
+            let n_ranges = n_block_ranges(
+                nq,
+                n_quads,
+                n_blocks,
+                n_vectors,
+                k_cap,
+                n_threads,
+                TILES_PER_THREAD_NEON,
+                // H14: at 2 bits a block is half its 4-bit bytes, so H69's floor
+                // of 512 makes ranges too small for the trade it was balancing —
+                // the swept optimum is 1024 (18.08 -> 17.70 ms at nq=100 MT, with
+                // 256 and 2048 both worse). 4-bit keeps its own measured 512.
+                if bits == 2 {
+                    MIN_TILE_BLOCKS_NEON * 2
                 } else {
-                    // Tail path (batch_size < 4): single-query kernel per query
-                    for qi_off in 0..batch_size {
-                        let qi = qi_start + qi_off;
-                        let qlut = &query_luts[qi];
-                        let vm8_single: Option<Vec<i8>> = qlut.pd.as_ref().and_then(|pd| {
-                            crate::pack::vm8_for(bits, n_byte_groups)
-                                .then(|| build_smmla_a_vm8::<2>(&[pd, pd], n_byte_groups / 8))
-                        });
-                        for block_idx in block_start..block_end {
-                            let base_vec = block_idx * BLOCK;
-                            if !block_has_allowed(mask, base_vec) {
-                                continue;
-                            }
-                            let block_offset = block_idx * block_bytes;
-                            let end_lane = (base_vec + BLOCK).min(n_vectors) - base_vec;
-                            let mut block_out = [[0.0f32; BLOCK]; 1];
-                            unsafe {
-                                if let Some(pd) = qlut.pd.as_ref() {
-                                    if let Some(a) = vm8_single.as_deref() {
-                                        score_block_vm8_single(
-                                            blocked_codes, pd, a, block_offset, n_byte_groups,
-                                            vec_scales, base_vec, n_vectors, &mut block_out,
+                    MIN_TILE_BLOCKS_NEON
+                },
+                false,
+            );
+            let n_ranges = smooth_tile_count(n_ranges, n_quads, n_threads);
+            let blocks_per_range = n_blocks.div_ceil(n_ranges).max(1);
+            // Block-range-major, not query-quad-major. Same tile set either
+            // way — only the order rayon draws them in — but quad-major puts
+            // the tiles in flight at any moment in *different* block ranges,
+            // so the workers stream disjoint slices of the code array at
+            // once. Block-major keeps them inside one range, sharing those
+            // bytes in cache. Worth x1.019 arm / x1.004 x86 at nq=100
+            // (see benchmarks/hillclimb/LOG_search.md, H7/H9).
+            let tiles: Vec<(usize, usize)> = (0..n_blocks.max(1))
+                .step_by(blocks_per_range)
+                .flat_map(|b| (0..nq).step_by(qbs).map(move |q| (q, b)))
+                .collect();
+
+            let tile_results: Vec<(usize, Vec<Vec<(f32, u64)>>)> = tiles
+                .into_par_iter()
+                .map(|(qi_start, block_start)| {
+                    let block_end = (block_start + blocks_per_range).min(n_blocks);
+                    let qi_end = (qi_start + qbs).min(nq);
+                    let batch_size = qi_end - qi_start;
+
+                    // Fused scoring + top-k: no per-quad score matrix. Each block's
+                    // 32 scores live on the stack and fold straight into the
+                    // per-query heaps (block-ascending, lane-ascending — the same
+                    // visit order as the old flat scan, so results are identical).
+                    let mut heap_s = vec![vec![f32::NEG_INFINITY; k]; batch_size];
+                    let mut heap_i = vec![vec![0u64; k]; batch_size];
+                    let mut heap_sz = [0usize; QBS_MAX];
+                    let mut heap_min: [f32; QBS_MAX] = std::array::from_fn(|i| {
+                        if qi_start + i < qi_end {
+                            seed_of(qi_start + i)
+                        } else {
+                            f32::NEG_INFINITY
+                        }
+                    });
+                    let mut heap_mi = [if buffered { HEAP_BUFFERED } else { 0usize }; QBS_MAX];
+
+                    // One fused scan over this tile's blocks for a whole batch
+                    // of queries. `$n` is a literal so the kernel's accumulator
+                    // count stays a compile-time constant.
+                    macro_rules! pd_scan {
+                        ($n:literal, $np:literal) => {{
+                            let pds: [&QueryPermuteDot; $n] = std::array::from_fn(|i| {
+                                let l = &query_luts[qi_start + i];
+                                l.pd.as_ref()
+                                    .or(l.pd2.as_ref())
+                                    .expect("pd built for every query")
+                            });
+                            // One reshape of the batch's weights, reused by
+                            // every block below. Which reshape depends on the
+                            // layout in memory, which pack.rs decided at load
+                            // or encode time — the two must not disagree.
+                            let vm8 = crate::pack::vm8_for(bits, n_byte_groups);
+                            let a_buf = if pd2_batched {
+                                build_smmla_a_vm8_2bit::<$n>(&pds, n_byte_groups / 8)
+                            } else if vm8 {
+                                build_smmla_a_vm8::<$n>(&pds, n_byte_groups / 8)
+                            } else if have_i8mm() {
+                                build_smmla_a::<$n>(&pds, n_byte_groups / 4)
+                            } else {
+                                Vec::new()
+                            };
+                            let mut block_out = [[0.0f32; BLOCK]; $n];
+                            for block_idx in block_start..block_end {
+                                let base_vec = block_idx * BLOCK;
+                                if !block_has_allowed(mask, base_vec) {
+                                    continue;
+                                }
+                                let block_offset = block_idx * block_bytes;
+                                let end_lane = (base_vec + BLOCK).min(n_vectors) - base_vec;
+                                unsafe {
+                                    if pd2_batched {
+                                        score_block_smmla_vm8_2bit::<$n, $np>(
+                                            blocked_codes,
+                                            &pds,
+                                            &a_buf,
+                                            block_offset,
+                                            n_byte_groups,
+                                            vec_scales,
+                                            base_vec,
+                                            n_vectors,
+                                            &mut block_out,
+                                        );
+                                    } else if vm8 {
+                                        score_block_smmla_vm8::<$n, $np>(
+                                            blocked_codes,
+                                            &pds,
+                                            &a_buf,
+                                            block_offset,
+                                            n_byte_groups,
+                                            vec_scales,
+                                            base_vec,
+                                            n_vectors,
+                                            &mut block_out,
+                                        );
+                                    } else if a_buf.is_empty() {
+                                        score_block_permute_dot_neon::<$n>(
+                                            blocked_codes,
+                                            &pds,
+                                            block_offset,
+                                            n_byte_groups,
+                                            vec_scales,
+                                            base_vec,
+                                            n_vectors,
+                                            &mut block_out,
                                         );
                                     } else {
-                                        score_block_permute_dot_neon::<1>(
-                                            blocked_codes, &[pd], block_offset, n_byte_groups,
-                                            vec_scales, base_vec, n_vectors, &mut block_out,
+                                        score_block_permute_smmla_neon::<$n, $np>(
+                                            blocked_codes,
+                                            &pds,
+                                            &a_buf,
+                                            block_offset,
+                                            n_byte_groups,
+                                            vec_scales,
+                                            base_vec,
+                                            n_vectors,
+                                            &mut block_out,
                                         );
                                     }
-                                } else if qlut.pd2.is_some() {
-                                    score_2bit_block_vm8_neon(
-                                        blocked_codes, &qlut.uint8_luts, block_offset, n_byte_groups,
-                                        qlut.scale, qlut.bias, vec_scales, base_vec, n_vectors,
-                                        &mut block_out[0],
-                                    );
-                                } else {
-                                    score_4bit_block_neon(
-                                        blocked_codes, &qlut.uint8_luts, block_offset, n_byte_groups,
-                                        qlut.scale, qlut.bias, vec_scales, base_vec, n_vectors,
-                                        &mut block_out[0],
+                                    for q in 0..$n {
+                                        neon_block_topk_update(
+                                            &block_out[q],
+                                            base_vec,
+                                            end_lane,
+                                            mask,
+                                            k,
+                                            &mut heap_s[q],
+                                            &mut heap_i[q],
+                                            &mut heap_sz[q],
+                                            &mut heap_min[q],
+                                            &mut heap_mi[q],
+                                        );
+                                    }
+                                }
+                            }
+                        }};
+                    }
+
+                    if pd_batched && batch_size == 12 {
+                        pd_scan!(12, 6)
+                    } else if pd_batched && batch_size == 8 {
+                        pd_scan!(8, 4)
+                    } else if pd_batched && batch_size == 4 {
+                        // A tail landing on the narrower width still gets a
+                        // fused scan rather than one query at a time.
+                        pd_scan!(4, 2)
+                    } else if !pd_batched && batch_size == QBS_LUT {
+                        // Fast path: 4-query fused LUT kernel
+                        let lut_refs: [&[u8]; QBS_LUT] = [
+                            &query_luts[qi_start].uint8_luts,
+                            &query_luts[qi_start + 1].uint8_luts,
+                            &query_luts[qi_start + 2].uint8_luts,
+                            &query_luts[qi_start + 3].uint8_luts,
+                        ];
+                        let scales: [f32; QBS_LUT] = [
+                            query_luts[qi_start].scale,
+                            query_luts[qi_start + 1].scale,
+                            query_luts[qi_start + 2].scale,
+                            query_luts[qi_start + 3].scale,
+                        ];
+                        let biases: [f32; QBS_LUT] = [
+                            query_luts[qi_start].bias,
+                            query_luts[qi_start + 1].bias,
+                            query_luts[qi_start + 2].bias,
+                            query_luts[qi_start + 3].bias,
+                        ];
+                        let mut block_out = [[0.0f32; BLOCK]; QBS_LUT];
+                        for block_idx in block_start..block_end {
+                            let base_vec = block_idx * BLOCK;
+                            if !block_has_allowed(mask, base_vec) {
+                                // No allowed slot in the block: skipping it inserts
+                                // nothing, exactly like the old flat scan which left
+                                // NEG_INFINITY rows and mask-skipped every lane.
+                                continue;
+                            }
+                            let block_offset = block_idx * block_bytes;
+                            let end_lane = (base_vec + BLOCK).min(n_vectors) - base_vec;
+                            unsafe {
+                                score_4query_block_neon(
+                                    blocked_codes,
+                                    lut_refs,
+                                    block_offset,
+                                    n_byte_groups,
+                                    scales,
+                                    biases,
+                                    vec_scales,
+                                    base_vec,
+                                    n_vectors,
+                                    &mut block_out,
+                                );
+                                for q in 0..QBS_LUT {
+                                    // H68: the helper's common case — heap full, whole block, no
+                                    // lane above the heap minimum — tested here instead of behind
+                                    // an out-of-line call with a stack frame, four times per block.
+                                    // The helper is entered only when a lane can enter the heap and
+                                    // runs the identical selection, so results are unchanged.
+                                    if (heap_sz[q] >= k || heap_mi[q] == HEAP_BUFFERED)
+                                        && end_lane == BLOCK
+                                    {
+                                        use std::arch::aarch64::*;
+                                        let p = block_out[q].as_ptr();
+                                        let m0 = vmaxq_f32(vld1q_f32(p), vld1q_f32(p.add(4)));
+                                        let m1 =
+                                            vmaxq_f32(vld1q_f32(p.add(8)), vld1q_f32(p.add(12)));
+                                        let m2 =
+                                            vmaxq_f32(vld1q_f32(p.add(16)), vld1q_f32(p.add(20)));
+                                        let m3 =
+                                            vmaxq_f32(vld1q_f32(p.add(24)), vld1q_f32(p.add(28)));
+                                        if vmaxvq_f32(vmaxq_f32(
+                                            vmaxq_f32(m0, m1),
+                                            vmaxq_f32(m2, m3),
+                                        )) <= heap_min[q]
+                                        {
+                                            continue;
+                                        }
+                                    }
+                                    neon_block_topk_update(
+                                        &block_out[q],
+                                        base_vec,
+                                        end_lane,
+                                        mask,
+                                        k,
+                                        &mut heap_s[q],
+                                        &mut heap_i[q],
+                                        &mut heap_sz[q],
+                                        &mut heap_min[q],
+                                        &mut heap_mi[q],
                                     );
                                 }
-                                neon_block_topk_update(
-                                    &block_out[0], base_vec, end_lane, mask, k,
-                                    &mut heap_s[qi_off], &mut heap_i[qi_off],
-                                    &mut heap_sz[qi_off], &mut heap_min[qi_off],
-                                    &mut heap_mi[qi_off],
-                                );
+                            }
+                        }
+                    } else {
+                        // Tail path (batch_size < 4): single-query kernel per query
+                        for qi_off in 0..batch_size {
+                            let qi = qi_start + qi_off;
+                            let qlut = &query_luts[qi];
+                            let vm8_single: Option<Vec<i8>> = qlut.pd.as_ref().and_then(|pd| {
+                                crate::pack::vm8_for(bits, n_byte_groups)
+                                    .then(|| build_smmla_a_vm8::<2>(&[pd, pd], n_byte_groups / 8))
+                            });
+                            for block_idx in block_start..block_end {
+                                let base_vec = block_idx * BLOCK;
+                                if !block_has_allowed(mask, base_vec) {
+                                    continue;
+                                }
+                                let block_offset = block_idx * block_bytes;
+                                let end_lane = (base_vec + BLOCK).min(n_vectors) - base_vec;
+                                let mut block_out = [[0.0f32; BLOCK]; 1];
+                                unsafe {
+                                    if let Some(pd) = qlut.pd.as_ref() {
+                                        if let Some(a) = vm8_single.as_deref() {
+                                            score_block_vm8_single(
+                                                blocked_codes,
+                                                pd,
+                                                a,
+                                                block_offset,
+                                                n_byte_groups,
+                                                vec_scales,
+                                                base_vec,
+                                                n_vectors,
+                                                &mut block_out,
+                                            );
+                                        } else {
+                                            score_block_permute_dot_neon::<1>(
+                                                blocked_codes,
+                                                &[pd],
+                                                block_offset,
+                                                n_byte_groups,
+                                                vec_scales,
+                                                base_vec,
+                                                n_vectors,
+                                                &mut block_out,
+                                            );
+                                        }
+                                    } else if qlut.pd2.is_some() {
+                                        score_2bit_block_vm8_neon(
+                                            blocked_codes,
+                                            &qlut.uint8_luts,
+                                            block_offset,
+                                            n_byte_groups,
+                                            qlut.scale,
+                                            qlut.bias,
+                                            vec_scales,
+                                            base_vec,
+                                            n_vectors,
+                                            &mut block_out[0],
+                                        );
+                                    } else {
+                                        score_4bit_block_neon(
+                                            blocked_codes,
+                                            &qlut.uint8_luts,
+                                            block_offset,
+                                            n_byte_groups,
+                                            qlut.scale,
+                                            qlut.bias,
+                                            vec_scales,
+                                            base_vec,
+                                            n_vectors,
+                                            &mut block_out[0],
+                                        );
+                                    }
+                                    neon_block_topk_update(
+                                        &block_out[0],
+                                        base_vec,
+                                        end_lane,
+                                        mask,
+                                        k,
+                                        &mut heap_s[qi_off],
+                                        &mut heap_i[qi_off],
+                                        &mut heap_sz[qi_off],
+                                        &mut heap_min[qi_off],
+                                        &mut heap_mi[qi_off],
+                                    );
+                                }
                             }
                         }
                     }
+
+                    // Hand back each query's raw candidates; the merge below
+                    // sorts across ranges.
+                    let cands: Vec<Vec<(f32, u64)>> = (0..batch_size)
+                        .map(|qi_off| {
+                            let sz = heap_sz[qi_off];
+                            heap_s[qi_off][..sz]
+                                .iter()
+                                .zip(heap_i[qi_off][..sz].iter())
+                                .map(|(&s, &i)| (s, i))
+                                .collect()
+                        })
+                        .collect();
+                    (qi_start, cands)
+                })
+                .collect();
+
+            // Merge each query's per-range candidates: (score desc, index asc),
+            // truncate to k — the same deterministic order the heaps maintain,
+            // so tiled and serial results are identical even for tied scores.
+            let mut merged: Vec<Vec<(f32, u64)>> = vec![Vec::new(); nq];
+            for (qi_start, cands) in tile_results {
+                for (off, c) in cands.into_iter().enumerate() {
+                    merged[qi_start + off].extend(c);
                 }
-
-                // Hand back each query's raw candidates; the merge below
-                // sorts across ranges.
-                let cands: Vec<Vec<(f32, u64)>> = (0..batch_size)
-                    .map(|qi_off| {
-                        let sz = heap_sz[qi_off];
-                        heap_s[qi_off][..sz]
-                            .iter()
-                            .zip(heap_i[qi_off][..sz].iter())
-                            .map(|(&s, &i)| (s, i))
-                            .collect()
-                    })
-                    .collect();
-                (qi_start, cands)
-            })
-            .collect();
-
-        // Merge each query's per-range candidates: (score desc, index asc),
-        // truncate to k — the same deterministic order the heaps maintain,
-        // so tiled and serial results are identical even for tied scores.
-        let mut merged: Vec<Vec<(f32, u64)>> = vec![Vec::new(); nq];
-        for (qi_start, cands) in tile_results {
-            for (off, c) in cands.into_iter().enumerate() {
-                merged[qi_start + off].extend(c);
             }
-        }
-        let merge_one = |mut pairs: Vec<(f32, u64)>| {
-            if buffered {
-                buffered_select(&mut pairs, k);
+            let merge_one = |mut pairs: Vec<(f32, u64)>| {
+                if buffered {
+                    buffered_select(&mut pairs, k);
+                } else {
+                    pairs.sort_unstable_by(|a, b| {
+                        b.0.partial_cmp(&a.0)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                            .then_with(|| a.1.cmp(&b.1))
+                    });
+                }
+                pairs.truncate(k);
+                let s: Vec<f32> = pairs.iter().map(|p| p.0).collect();
+                let i: Vec<i64> = pairs.iter().map(|p| p.1 as i64).collect();
+                (s, i)
+            };
+            // H107: a collector scan hands each query several hundred
+            // candidates per range; merging them one query at a time on the
+            // calling worker was 0.7-1.9 ms of an 11 ms search (P47).
+            if buffered && rayon::current_num_threads() > 1 {
+                merged.into_par_iter().map(merge_one).collect::<Vec<_>>()
             } else {
-                pairs.sort_unstable_by(|a, b| {
-                    b.0.partial_cmp(&a.0)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then_with(|| a.1.cmp(&b.1))
-                });
+                merged.into_iter().map(merge_one).collect::<Vec<_>>()
             }
-            pairs.truncate(k);
-            let s: Vec<f32> = pairs.iter().map(|p| p.0).collect();
-            let i: Vec<i64> = pairs.iter().map(|p| p.1 as i64).collect();
-            (s, i)
-        };
-        // H107: a collector scan hands each query several hundred
-        // candidates per range; merging them one query at a time on the
-        // calling worker was 0.7-1.9 ms of an 11 ms search (P47).
-        if buffered && rayon::current_num_threads() > 1 {
-            merged.into_par_iter().map(merge_one).collect::<Vec<_>>()
-        } else {
-            merged.into_iter().map(merge_one).collect::<Vec<_>>()
-        }
         }
     };
 
@@ -6404,7 +7069,11 @@ fn scan_with_luts(
         // an even count so each range is mask-word aligned.
         // H106: a buffered (sign-plane) scan on a pool is cut finer than one
         // range per thread; items are claimed, so a late helper takes fewer.
-        let pieces = if buffered && n_threads > 1 { PLANES_PIECES_PER_WORKER } else { 1 };
+        let pieces = if buffered && n_threads > 1 {
+            PLANES_PIECES_PER_WORKER
+        } else {
+            1
+        };
         let blocks_per_range = block_range_stride(n_blocks, n_threads * pieces);
         let ranges: Vec<usize> = (0..n_blocks).step_by(blocks_per_range).collect();
         let seed_cell = std::sync::atomic::AtomicU32::new(heap_min0.to_bits());
@@ -6415,7 +7084,10 @@ fn scan_with_luts(
         };
         let mut candidates: Vec<(f32, u64)> = pool_map_spin(
             ranges.len(),
-            hooks.seed_late.is_some().then_some(&seed_pre as &(dyn Fn() + Sync)),
+            hooks
+                .seed_late
+                .is_some()
+                .then_some(&seed_pre as &(dyn Fn() + Sync)),
             hooks.owner_first,
             &|ri: usize| {
                 let block_start = ranges[ri];
@@ -6424,8 +7096,8 @@ fn scan_with_luts(
                 let range_blocks = blocks_per_range.min(n_blocks - block_start);
                 let vec_start = block_start * BLOCK;
                 let range_vecs = (range_blocks * BLOCK).min(n_vectors - vec_start);
-                let codes =
-                    &blocked_codes[block_start * block_bytes..(block_start + range_blocks) * block_bytes];
+                let codes = &blocked_codes
+                    [block_start * block_bytes..(block_start + range_blocks) * block_bytes];
                 let scales_slice = &vec_scales[vec_start..vec_start + range_vecs];
                 let mask_slice = mask.map(|m| &m[vec_start / 64..]);
                 let lut_refs = [lut.uint8_luts.as_slice(); 4];
@@ -6441,47 +7113,103 @@ fn scan_with_luts(
                     if let Some(pd) = lut.pd.as_ref() {
                         let pd_refs = [pd; 1];
                         let args = (
-                            codes, &pd_refs,
-                            n_byte_groups, scales_slice, range_vecs,
-                            1, k, mask_slice,
+                            codes,
+                            &pd_refs,
+                            n_byte_groups,
+                            scales_slice,
+                            range_vecs,
+                            1,
+                            k,
+                            mask_slice,
                         );
                         if have_gfni() {
                             search_multi_query_permute_dot_gfni::<1, 8>(
-                                args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7,
-                                &mut heap_scores, &mut heap_indices,
-                                &mut heap_sizes, &mut heap_mins, &mut heap_min_idxs,
+                                args.0,
+                                args.1,
+                                args.2,
+                                args.3,
+                                args.4,
+                                args.5,
+                                args.6,
+                                args.7,
+                                &mut heap_scores,
+                                &mut heap_indices,
+                                &mut heap_sizes,
+                                &mut heap_mins,
+                                &mut heap_min_idxs,
                             );
                         } else {
                             search_multi_query_permute_dot::<1, 8>(
-                                args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7,
-                                &mut heap_scores, &mut heap_indices,
-                                &mut heap_sizes, &mut heap_mins, &mut heap_min_idxs,
+                                args.0,
+                                args.1,
+                                args.2,
+                                args.3,
+                                args.4,
+                                args.5,
+                                args.6,
+                                args.7,
+                                &mut heap_scores,
+                                &mut heap_indices,
+                                &mut heap_sizes,
+                                &mut heap_mins,
+                                &mut heap_min_idxs,
                             );
                         }
                     } else if !lut.split.is_empty() {
                         let split_refs = [lut.split.as_slice(); 4];
                         search_multi_query_vnni_dispatch(
-                            codes, &split_refs, &scale_vals, &bias_vals,
-                            n_byte_groups, block_bytes, scales_slice, range_vecs,
-                            1, k, mask_slice,
-                            &mut heap_scores, &mut heap_indices,
-                            &mut heap_sizes, &mut heap_mins, &mut heap_min_idxs,
+                            codes,
+                            &split_refs,
+                            &scale_vals,
+                            &bias_vals,
+                            n_byte_groups,
+                            block_bytes,
+                            scales_slice,
+                            range_vecs,
+                            1,
+                            k,
+                            mask_slice,
+                            &mut heap_scores,
+                            &mut heap_indices,
+                            &mut heap_sizes,
+                            &mut heap_mins,
+                            &mut heap_min_idxs,
                         );
                     } else if use_avx512 {
                         search_multi_query_avx512bw(
-                            codes, &lut_refs, &scale_vals, &bias_vals,
-                            n_byte_groups, scales_slice, range_vecs,
-                            1, k, mask_slice,
-                            &mut heap_scores, &mut heap_indices,
-                            &mut heap_sizes, &mut heap_mins, &mut heap_min_idxs,
+                            codes,
+                            &lut_refs,
+                            &scale_vals,
+                            &bias_vals,
+                            n_byte_groups,
+                            scales_slice,
+                            range_vecs,
+                            1,
+                            k,
+                            mask_slice,
+                            &mut heap_scores,
+                            &mut heap_indices,
+                            &mut heap_sizes,
+                            &mut heap_mins,
+                            &mut heap_min_idxs,
                         );
                     } else {
                         search_multi_query_avx2(
-                            codes, &lut_refs, &scale_vals, &bias_vals,
-                            n_byte_groups, scales_slice, range_vecs,
-                            1, k, mask_slice,
-                            &mut heap_scores, &mut heap_indices,
-                            &mut heap_sizes, &mut heap_mins, &mut heap_min_idxs,
+                            codes,
+                            &lut_refs,
+                            &scale_vals,
+                            &bias_vals,
+                            n_byte_groups,
+                            scales_slice,
+                            range_vecs,
+                            1,
+                            k,
+                            mask_slice,
+                            &mut heap_scores,
+                            &mut heap_indices,
+                            &mut heap_sizes,
+                            &mut heap_mins,
+                            &mut heap_min_idxs,
                         );
                     }
                 }
@@ -6495,10 +7223,11 @@ fn scan_with_luts(
                     f(&mut v);
                 }
                 v
-            })
-            .into_iter()
-            .flatten()
-            .collect();
+            },
+        )
+        .into_iter()
+        .flatten()
+        .collect();
         // Deterministic merge: score desc, index asc on ties.
         if buffered {
             buffered_select(&mut candidates, k);
@@ -6527,8 +7256,7 @@ fn scan_with_luts(
     #[cfg(target_arch = "x86_64")]
     let results = {
         #[cfg(test)]
-        let force_scalar_single =
-            FORCE_SCALAR_FALLBACK.load(std::sync::atomic::Ordering::Relaxed);
+        let force_scalar_single = FORCE_SCALAR_FALLBACK.load(std::sync::atomic::Ordering::Relaxed);
         #[cfg(not(test))]
         let force_scalar_single = false;
         // Every AVX2 kernel (and the AVX-512 kernel's 256-bit epilogue)
@@ -6536,8 +7264,7 @@ fn scan_with_luts(
         // too — declaring an unchecked feature "would be a lie the
         // compiler is entitled to act on" (see rotation.rs) and SIGILLs
         // on avx2-without-fma CPU models (#291).
-        let avx2_fma_ok =
-            is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
+        let avx2_fma_ok = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
         let use_avx512 = is_x86_feature_detected!("avx512bw")
             && is_x86_feature_detected!("avx512f")
             && avx2_fma_ok;
@@ -6548,381 +7275,454 @@ fn scan_with_luts(
             && !force_scalar_single
         {
             vec![search_single_query_block_parallel(
-                blocked_codes, &query_luts[0], n_byte_groups, vec_scales,
-                n_vectors, n_blocks, k, use_avx512, mask, buffered, block_bytes, seed_of(0),
+                blocked_codes,
+                &query_luts[0],
+                n_byte_groups,
+                vec_scales,
+                n_vectors,
+                n_blocks,
+                k,
+                use_avx512,
+                mask,
+                buffered,
+                block_bytes,
+                seed_of(0),
                 hooks,
             )]
         } else {
-        // 4, on both kernels. The VNNI kernel *can* carry 8 queries per pass
-        // — its u32 accumulators leave the registers free where the classic
-        // kernel's u16 pairs did not (H12) — but doing so halves the quad
-        // count and therefore the tile count, and x86 has no way to buy that
-        // granularity back: H6 showed it degrades with more block ranges.
-        //
-        // H23 measured 8 at parity (x0.997) and kept 4. Permute-dot voided
-        // that result rather than confirming it: H23 was run against the
-        // `vpermb` kernel, where each extra query in a batch cost a 128-byte
-        // LUT load per byte-group, so widening the batch bought fewer passes
-        // at the price of proportionally more table traffic. Permute-dot's
-        // per-query cost inside a batch is an 8-byte broadcast, so the
-        // passes are now nearly free to amortize. Re-measured at 8:
-        // x1.433 single-threaded, x1.116 multi-threaded (H28).
-        // Batch width, chosen so the permute-dot kernel's accumulators
-        // stay in registers — see H34 and the note on
-        // `search_multi_query_permute_dot`.
-        // H124: the width is thread-dependent, because the trade it makes is.
-        // A wider batch buys fewer passes over the code array and pays more
-        // live state per tile. Fewer passes is a single-thread win; more live
-        // state is a multi-thread loss, since every worker pays it into a
-        // shared cache. H123 measured both halves at once — `NQ_BATCH = 10`
-        // was x1.055 at nq=100 ST and x0.966 at MT — so one constant cannot be
-        // right for both, which is why H97's sweep found 8 and H121's ARM
-        // sweep found 12 with neither able to move.
-        //
-        // 10 also divides the nq=100 operating point exactly: 10 passes
-        // against 8's 13.
-        // Gated on 10 actually *saving a pass*, not merely on `nq >= 10`
-        // (H135). The wider batch pays for itself only through the pass it
-        // removes: a batch scores all its lanes and reports only the queries
-        // that exist, so where both widths need the same number of passes the
-        // wider one just pads more lanes. H135 measured that directly —
-        // nq=16 (2 passes either way) x0.882, nq=24 (3/3) x0.863, nq=32 (4/4)
-        // x0.827, against nq=50 (7 passes at 8, 5 at 10) x1.147 and nq=100
-        // (13/10) x1.072. The predicate below is exactly the sign of that
-        // ratio.
-        //
-        // Only when the permute-dot kernel is the one taking the batch:
-        // it is the only x86 kernel with 10 query lanes. The VNNI kernel
-        // that scores 2/3-bit vector-major indexes is 8-wide (`acc` is
-        // `[[__m512i; 2]; 8]` and its loops clamp at 8), so a 10-wide
-        // batch there scored lanes 0..8 and silently dropped queries 8
-        // and 9 — heap sizes stayed 0 and they came back as empty
-        // results. `pd` depends only on bits and geometry, so it is
-        // uniform across the batch and the first query decides for all.
-        // The classic BW/AVX2 arms chunk in 4s and the scalar arm loops
-        // per query, so 8 remains safe everywhere else.
-        let wide_batch_kernel = query_luts.first().is_some_and(|q| q.pd.is_some());
-        // H56: the 2-bit VNNI kernel's per-query cost has its minimum at a
-        // batch of 6 (P36: 0.586 ms/query at N=200k ST against 0.692 at 8
-        // and 0.595 at 4; the same knee L2-resident). Eight was inherited
-        // from the accumulator array's size, not measured. The width is a
-        // const generic (H53), so the tail takes its own instantiation.
-        let vnni_batch_kernel =
-            query_luts.first().is_some_and(|q| q.pd.is_none() && !q.split.is_empty());
-        let nq_batch: usize = if wide_batch_kernel
-            && rayon::current_num_threads().max(1) == 1
-            && nq.div_ceil(10) < nq.div_ceil(8)
-        {
-            10
-        } else if vnni_batch_kernel {
-            VNNI_BATCH
-        } else {
-            8
-        };
-        // 2D tiles (query-quad × block-range), mirroring the ARM path:
-        // 1D quad partitioning leaves a ragged tail round on the pool.
-        // Only when unmasked and SIMD — the mask bitmap is absolute-indexed
-        // and the scalar fallback is unsliced, so those keep one range
-        // (identical behavior to before). A 1-thread pool also keeps one
-        // range: identical work and visit order to the serial scan.
-        #[cfg(test)]
-        let force_scalar_any = FORCE_SCALAR_FALLBACK.load(std::sync::atomic::Ordering::Relaxed);
-        #[cfg(not(test))]
-        let force_scalar_any = false;
-        // `.max(1)`: an empty query batch (nq == 0) is a legal no-op —
-        // main returns empty results for it — but it would otherwise be
-        // the divisor below and panic with a divide-by-zero. The tile
-        // loop is empty at nq == 0 either way, so the merge yields the
-        // same empty result.
-        let n_quads = nq.div_ceil(nq_batch).max(1);
-        let n_threads = rayon::current_num_threads().max(1);
-        let n_ranges = n_block_ranges(
-            nq,
-            n_quads,
-            n_blocks,
-            n_vectors,
-            k_cap,
-            n_threads,
-            TILES_PER_THREAD,
-            MIN_TILE_BLOCKS_X86,
-            serial_required(mask.is_some(), simd_ok, force_scalar_any),
-        );
-        let n_ranges = smooth_tile_count(n_ranges, n_quads, n_threads);
-        let blocks_per_range = n_blocks.div_ceil(n_ranges).max(1);
-        // Block-range-major, not query-quad-major. Same tile set either
-        // way — only the order rayon draws them in — but quad-major puts
-        // the tiles in flight at any moment in *different* block ranges,
-        // so the workers stream disjoint slices of the code array at
-        // once. Block-major keeps them inside one range, sharing those
-        // bytes in cache. Worth x1.019 arm / x1.004 x86 at nq=100
-        // (see benchmarks/hillclimb/LOG_search.md, H7/H9).
-        let tiles: Vec<(usize, usize)> = (0..n_blocks.max(1))
-            .step_by(blocks_per_range)
-            .flat_map(move |b| (0..nq).step_by(nq_batch).map(move |q| (q, b)))
-            .collect();
+            // 4, on both kernels. The VNNI kernel *can* carry 8 queries per pass
+            // — its u32 accumulators leave the registers free where the classic
+            // kernel's u16 pairs did not (H12) — but doing so halves the quad
+            // count and therefore the tile count, and x86 has no way to buy that
+            // granularity back: H6 showed it degrades with more block ranges.
+            //
+            // H23 measured 8 at parity (x0.997) and kept 4. Permute-dot voided
+            // that result rather than confirming it: H23 was run against the
+            // `vpermb` kernel, where each extra query in a batch cost a 128-byte
+            // LUT load per byte-group, so widening the batch bought fewer passes
+            // at the price of proportionally more table traffic. Permute-dot's
+            // per-query cost inside a batch is an 8-byte broadcast, so the
+            // passes are now nearly free to amortize. Re-measured at 8:
+            // x1.433 single-threaded, x1.116 multi-threaded (H28).
+            // Batch width, chosen so the permute-dot kernel's accumulators
+            // stay in registers — see H34 and the note on
+            // `search_multi_query_permute_dot`.
+            // H124: the width is thread-dependent, because the trade it makes is.
+            // A wider batch buys fewer passes over the code array and pays more
+            // live state per tile. Fewer passes is a single-thread win; more live
+            // state is a multi-thread loss, since every worker pays it into a
+            // shared cache. H123 measured both halves at once — `NQ_BATCH = 10`
+            // was x1.055 at nq=100 ST and x0.966 at MT — so one constant cannot be
+            // right for both, which is why H97's sweep found 8 and H121's ARM
+            // sweep found 12 with neither able to move.
+            //
+            // 10 also divides the nq=100 operating point exactly: 10 passes
+            // against 8's 13.
+            // Gated on 10 actually *saving a pass*, not merely on `nq >= 10`
+            // (H135). The wider batch pays for itself only through the pass it
+            // removes: a batch scores all its lanes and reports only the queries
+            // that exist, so where both widths need the same number of passes the
+            // wider one just pads more lanes. H135 measured that directly —
+            // nq=16 (2 passes either way) x0.882, nq=24 (3/3) x0.863, nq=32 (4/4)
+            // x0.827, against nq=50 (7 passes at 8, 5 at 10) x1.147 and nq=100
+            // (13/10) x1.072. The predicate below is exactly the sign of that
+            // ratio.
+            //
+            // Only when the permute-dot kernel is the one taking the batch:
+            // it is the only x86 kernel with 10 query lanes. The VNNI kernel
+            // that scores 2/3-bit vector-major indexes is 8-wide (`acc` is
+            // `[[__m512i; 2]; 8]` and its loops clamp at 8), so a 10-wide
+            // batch there scored lanes 0..8 and silently dropped queries 8
+            // and 9 — heap sizes stayed 0 and they came back as empty
+            // results. `pd` depends only on bits and geometry, so it is
+            // uniform across the batch and the first query decides for all.
+            // The classic BW/AVX2 arms chunk in 4s and the scalar arm loops
+            // per query, so 8 remains safe everywhere else.
+            let wide_batch_kernel = query_luts.first().is_some_and(|q| q.pd.is_some());
+            // H56: the 2-bit VNNI kernel's per-query cost has its minimum at a
+            // batch of 6 (P36: 0.586 ms/query at N=200k ST against 0.692 at 8
+            // and 0.595 at 4; the same knee L2-resident). Eight was inherited
+            // from the accumulator array's size, not measured. The width is a
+            // const generic (H53), so the tail takes its own instantiation.
+            let vnni_batch_kernel = query_luts
+                .first()
+                .is_some_and(|q| q.pd.is_none() && !q.split.is_empty());
+            let nq_batch: usize = if wide_batch_kernel
+                && rayon::current_num_threads().max(1) == 1
+                && nq.div_ceil(10) < nq.div_ceil(8)
+            {
+                10
+            } else if vnni_batch_kernel {
+                VNNI_BATCH
+            } else {
+                8
+            };
+            // 2D tiles (query-quad × block-range), mirroring the ARM path:
+            // 1D quad partitioning leaves a ragged tail round on the pool.
+            // Only when unmasked and SIMD — the mask bitmap is absolute-indexed
+            // and the scalar fallback is unsliced, so those keep one range
+            // (identical behavior to before). A 1-thread pool also keeps one
+            // range: identical work and visit order to the serial scan.
+            #[cfg(test)]
+            let force_scalar_any = FORCE_SCALAR_FALLBACK.load(std::sync::atomic::Ordering::Relaxed);
+            #[cfg(not(test))]
+            let force_scalar_any = false;
+            // `.max(1)`: an empty query batch (nq == 0) is a legal no-op —
+            // main returns empty results for it — but it would otherwise be
+            // the divisor below and panic with a divide-by-zero. The tile
+            // loop is empty at nq == 0 either way, so the merge yields the
+            // same empty result.
+            let n_quads = nq.div_ceil(nq_batch).max(1);
+            let n_threads = rayon::current_num_threads().max(1);
+            let n_ranges = n_block_ranges(
+                nq,
+                n_quads,
+                n_blocks,
+                n_vectors,
+                k_cap,
+                n_threads,
+                TILES_PER_THREAD,
+                MIN_TILE_BLOCKS_X86,
+                serial_required(mask.is_some(), simd_ok, force_scalar_any),
+            );
+            let n_ranges = smooth_tile_count(n_ranges, n_quads, n_threads);
+            let blocks_per_range = n_blocks.div_ceil(n_ranges).max(1);
+            // Block-range-major, not query-quad-major. Same tile set either
+            // way — only the order rayon draws them in — but quad-major puts
+            // the tiles in flight at any moment in *different* block ranges,
+            // so the workers stream disjoint slices of the code array at
+            // once. Block-major keeps them inside one range, sharing those
+            // bytes in cache. Worth x1.019 arm / x1.004 x86 at nq=100
+            // (see benchmarks/hillclimb/LOG_search.md, H7/H9).
+            let tiles: Vec<(usize, usize)> = (0..n_blocks.max(1))
+                .step_by(blocks_per_range)
+                .flat_map(move |b| (0..nq).step_by(nq_batch).map(move |q| (q, b)))
+                .collect();
 
-        let tile_results: Vec<(usize, Vec<Vec<(f32, u64)>>)> = tiles
-            .into_par_iter()
-            .map(|(qi_start, block_start)| {
-                let range_blocks = blocks_per_range.min(n_blocks - block_start);
-                let vec_start = block_start * BLOCK;
-                let range_vecs = (range_blocks * BLOCK).min(n_vectors - vec_start);
-                let codes = &blocked_codes
-                    [block_start * block_bytes..(block_start + range_blocks) * block_bytes];
-                let scales_slice = &vec_scales[vec_start..vec_start + range_vecs];
-                let qi_end = (qi_start + nq_batch).min(nq);
-                let batch_nq = qi_end - qi_start;
-                let pad_qi = qi_end - 1;
-                let lut_refs: Vec<&[u8]> = (0..nq_batch)
-                    .map(|i| {
-                        let qi = if qi_start + i < qi_end { qi_start + i } else { pad_qi };
-                        query_luts[qi].uint8_luts.as_slice()
-                    }).collect();
-                let scale_vals: Vec<f32> = (0..nq_batch)
-                    .map(|i| {
-                        let qi = if qi_start + i < qi_end { qi_start + i } else { pad_qi };
-                        query_luts[qi].scale
-                    }).collect();
-                let bias_vals: Vec<f32> = (0..nq_batch)
-                    .map(|i| {
-                        let qi = if qi_start + i < qi_end { qi_start + i } else { pad_qi };
-                        query_luts[qi].bias
-                    }).collect();
+            let tile_results: Vec<(usize, Vec<Vec<(f32, u64)>>)> = tiles
+                .into_par_iter()
+                .map(|(qi_start, block_start)| {
+                    let range_blocks = blocks_per_range.min(n_blocks - block_start);
+                    let vec_start = block_start * BLOCK;
+                    let range_vecs = (range_blocks * BLOCK).min(n_vectors - vec_start);
+                    let codes = &blocked_codes
+                        [block_start * block_bytes..(block_start + range_blocks) * block_bytes];
+                    let scales_slice = &vec_scales[vec_start..vec_start + range_vecs];
+                    let qi_end = (qi_start + nq_batch).min(nq);
+                    let batch_nq = qi_end - qi_start;
+                    let pad_qi = qi_end - 1;
+                    let lut_refs: Vec<&[u8]> = (0..nq_batch)
+                        .map(|i| {
+                            let qi = if qi_start + i < qi_end {
+                                qi_start + i
+                            } else {
+                                pad_qi
+                            };
+                            query_luts[qi].uint8_luts.as_slice()
+                        })
+                        .collect();
+                    let scale_vals: Vec<f32> = (0..nq_batch)
+                        .map(|i| {
+                            let qi = if qi_start + i < qi_end {
+                                qi_start + i
+                            } else {
+                                pad_qi
+                            };
+                            query_luts[qi].scale
+                        })
+                        .collect();
+                    let bias_vals: Vec<f32> = (0..nq_batch)
+                        .map(|i| {
+                            let qi = if qi_start + i < qi_end {
+                                qi_start + i
+                            } else {
+                                pad_qi
+                            };
+                            query_luts[qi].bias
+                        })
+                        .collect();
 
-                let mut heap_scores: Vec<Vec<f32>> = (0..batch_nq)
-                    .map(|_| vec![f32::NEG_INFINITY; k]).collect();
-                let mut heap_indices: Vec<Vec<u64>> = (0..batch_nq)
-                    .map(|_| vec![0u64; k]).collect();
-                let mut heap_sizes = vec![0usize; batch_nq];
-                let mut heap_mins: Vec<f32> =
-                    (0..batch_nq).map(|i| seed_of(qi_start + i)).collect();
-                let mut heap_min_idxs =
-                    vec![if buffered { HEAP_BUFFERED } else { 0usize }; batch_nq];
+                    let mut heap_scores: Vec<Vec<f32>> =
+                        (0..batch_nq).map(|_| vec![f32::NEG_INFINITY; k]).collect();
+                    let mut heap_indices: Vec<Vec<u64>> =
+                        (0..batch_nq).map(|_| vec![0u64; k]).collect();
+                    let mut heap_sizes = vec![0usize; batch_nq];
+                    let mut heap_mins: Vec<f32> =
+                        (0..batch_nq).map(|i| seed_of(qi_start + i)).collect();
+                    let mut heap_min_idxs =
+                        vec![if buffered { HEAP_BUFFERED } else { 0usize }; batch_nq];
 
-                #[cfg(test)]
-                let force_scalar =
-                    FORCE_SCALAR_FALLBACK.load(std::sync::atomic::Ordering::Relaxed);
-                #[cfg(not(test))]
-                let force_scalar = false;
+                    #[cfg(test)]
+                    let force_scalar =
+                        FORCE_SCALAR_FALLBACK.load(std::sync::atomic::Ordering::Relaxed);
+                    #[cfg(not(test))]
+                    let force_scalar = false;
 
-                unsafe {
-                    // avx2+fma too: the AVX-512 kernel executes 256-bit
-                    // AVX2/FMA instructions (loads, epilogue helpers),
-                    // and the AVX2 kernel uses _mm256_fmadd_ps — gates
-                    // must match the kernels' declared features (#291).
-                    if !force_scalar && query_luts[pad_qi].pd.is_some() {
-                        // 4-bit vector-major: one shared nibble -> level
-                        // permute for the whole batch, then a straight
-                        // integer dot product per query.
-                        // `$n` is a literal so the kernel's accumulator count
-                        // stays a compile-time constant; the runtime choice is
-                        // only which instantiation to enter.
-                        macro_rules! pd_dispatch {
-                            ($n:literal) => {{
-                                let pd_refs: [&QueryPermuteDot; $n] =
-                                    std::array::from_fn(|i| {
-                                        let qi = if qi_start + i < qi_end {
-                                            qi_start + i
-                                        } else {
-                                            pad_qi
-                                        };
-                                        query_luts[qi]
-                                            .pd
-                                            .as_ref()
-                                            .expect("pd built for every query")
-                                    });
-                                if have_gfni() {
-                                    search_multi_query_permute_dot_gfni::<$n, 1>(
-                                        codes, &pd_refs,
-                                        n_byte_groups, scales_slice, range_vecs,
-                                        batch_nq, k, mask,
-                                        &mut heap_scores, &mut heap_indices,
-                                        &mut heap_sizes, &mut heap_mins,
-                                        &mut heap_min_idxs,
-                                    );
-                                } else {
-                                    search_multi_query_permute_dot::<$n, 1>(
-                                        codes, &pd_refs,
-                                        n_byte_groups, scales_slice, range_vecs,
-                                        batch_nq, k, mask,
-                                        &mut heap_scores, &mut heap_indices,
-                                        &mut heap_sizes, &mut heap_mins,
-                                        &mut heap_min_idxs,
-                                    );
-                                }
-                            }};
-                        }
-                        if nq_batch == 10 {
-                            pd_dispatch!(10)
-                        } else {
-                            pd_dispatch!(8)
-                        }
-                    } else if !force_scalar && !query_luts[pad_qi].split.is_empty() {
-                        // Vector-major layout in memory: only this kernel can
-                        // read it, so the choice is made by the layout, not by
-                        // feature detection alone.
-                        let split_refs: Vec<&[u8]> = (0..nq_batch)
-                            .map(|i| {
-                                let qi = if qi_start + i < qi_end { qi_start + i } else { pad_qi };
-                                query_luts[qi].split.as_slice()
-                            })
-                            .collect();
-                        search_multi_query_vnni_dispatch(
-                            codes, &split_refs, &scale_vals, &bias_vals,
-                            n_byte_groups, block_bytes, scales_slice, range_vecs,
-                            batch_nq, k, mask,
-                            &mut heap_scores, &mut heap_indices,
-                            &mut heap_sizes, &mut heap_mins, &mut heap_min_idxs,
-                        );
-                    } else if !force_scalar
-                        && is_x86_feature_detected!("avx512bw")
-                        && is_x86_feature_detected!("avx512f")
-                        && is_x86_feature_detected!("avx2")
-                        && is_x86_feature_detected!("fma")
-                    {
-                        // Like the AVX2 arm below: the classic BW kernel
-                        // holds four queries of state, so the 8-wide batch
-                        // is consumed in 4-query chunks (reachable on BW-
-                        // without-VNNI parts, e.g. Cascade Lake).
-                        let mut cs = 0;
-                        while cs < batch_nq {
-                            let ce = (cs + 4).min(batch_nq);
-                            // The kernel's prologue reads 4 lanes of
-                            // luts/scales/biases unconditionally (its
-                            // historical callers padded); pad the chunk
-                            // back to 4 — the epilogue writes only
-                            // `0..nq`, so the padding lanes are inert.
-                            let mut ch_luts = [lut_refs[cs]; 4];
-                            let mut ch_scales = [scale_vals[cs]; 4];
-                            let mut ch_biases = [bias_vals[cs]; 4];
-                            let len = ce - cs;
-                            ch_luts[..len].copy_from_slice(&lut_refs[cs..ce]);
-                            ch_scales[..len].copy_from_slice(&scale_vals[cs..ce]);
-                            ch_biases[..len].copy_from_slice(&bias_vals[cs..ce]);
-                            search_multi_query_avx512bw(
-                                codes, &ch_luts, &ch_scales, &ch_biases,
-                                n_byte_groups, scales_slice, range_vecs,
-                                ce - cs, k, mask,
-                                &mut heap_scores[cs..ce], &mut heap_indices[cs..ce],
-                                &mut heap_sizes[cs..ce], &mut heap_mins[cs..ce],
-                                &mut heap_min_idxs[cs..ce],
-                            );
-                            cs = ce;
-                        }
-                    } else if !force_scalar
-                        && is_x86_feature_detected!("avx2")
-                        && is_x86_feature_detected!("fma")
-                    {
-                        // The AVX2 kernel holds FOUR queries of state
-                        // (`fa: [[__m256; 4]; 4]`); NQ_BATCH grew to 8 for
-                        // the wide AVX-512 kernels (H28), so on AVX2-only
-                        // CPUs the batch is consumed in 4-query chunks —
-                        // handing it the full batch indexed out of bounds
-                        // (caught on hardware without AVX-512).
-                        let mut cs = 0;
-                        while cs < batch_nq {
-                            let ce = (cs + 4).min(batch_nq);
-                            // The kernel's prologue reads 4 lanes of
-                            // luts/scales/biases unconditionally (its
-                            // historical callers padded); pad the chunk
-                            // back to 4 — the epilogue writes only
-                            // `0..nq`, so the padding lanes are inert.
-                            let mut ch_luts = [lut_refs[cs]; 4];
-                            let mut ch_scales = [scale_vals[cs]; 4];
-                            let mut ch_biases = [bias_vals[cs]; 4];
-                            let len = ce - cs;
-                            ch_luts[..len].copy_from_slice(&lut_refs[cs..ce]);
-                            ch_scales[..len].copy_from_slice(&scale_vals[cs..ce]);
-                            ch_biases[..len].copy_from_slice(&bias_vals[cs..ce]);
-                            search_multi_query_avx2(
-                                codes, &ch_luts, &ch_scales, &ch_biases,
-                                n_byte_groups, scales_slice, range_vecs,
-                                ce - cs, k, mask,
-                                &mut heap_scores[cs..ce], &mut heap_indices[cs..ce],
-                                &mut heap_sizes[cs..ce], &mut heap_mins[cs..ce],
-                                &mut heap_min_idxs[cs..ce],
-                            );
-                            cs = ce;
-                        }
-                    } else {
-                        // Neither AVX-512 BW nor AVX2 detected at runtime on
-                        // this x86_64 CPU. Previously this fell through to
-                        // an empty `unsafe { }` block and `heap_sizes` stayed
-                        // at 0 — `search` then returned empty top-k results
-                        // for every query with no error signal. Fall back to
-                        // per-query scalar scoring instead.
-                        // Only reachable with n_ranges == 1 (see the tiling
-                        // gate), so the unsliced buffers are the full index.
-                        for qo in 0..batch_nq {
-                            score_query_into_heap(
-                                lut_refs[qo],
-                                scale_vals[qo],
-                                bias_vals[qo],
-                                blocked_codes,
-                                vec_scales,
-                                bits,
+                    unsafe {
+                        // avx2+fma too: the AVX-512 kernel executes 256-bit
+                        // AVX2/FMA instructions (loads, epilogue helpers),
+                        // and the AVX2 kernel uses _mm256_fmadd_ps — gates
+                        // must match the kernels' declared features (#291).
+                        if !force_scalar && query_luts[pad_qi].pd.is_some() {
+                            // 4-bit vector-major: one shared nibble -> level
+                            // permute for the whole batch, then a straight
+                            // integer dot product per query.
+                            // `$n` is a literal so the kernel's accumulator count
+                            // stays a compile-time constant; the runtime choice is
+                            // only which instantiation to enter.
+                            macro_rules! pd_dispatch {
+                                ($n:literal) => {{
+                                    let pd_refs: [&QueryPermuteDot; $n] =
+                                        std::array::from_fn(|i| {
+                                            let qi = if qi_start + i < qi_end {
+                                                qi_start + i
+                                            } else {
+                                                pad_qi
+                                            };
+                                            query_luts[qi]
+                                                .pd
+                                                .as_ref()
+                                                .expect("pd built for every query")
+                                        });
+                                    if have_gfni() {
+                                        search_multi_query_permute_dot_gfni::<$n, 1>(
+                                            codes,
+                                            &pd_refs,
+                                            n_byte_groups,
+                                            scales_slice,
+                                            range_vecs,
+                                            batch_nq,
+                                            k,
+                                            mask,
+                                            &mut heap_scores,
+                                            &mut heap_indices,
+                                            &mut heap_sizes,
+                                            &mut heap_mins,
+                                            &mut heap_min_idxs,
+                                        );
+                                    } else {
+                                        search_multi_query_permute_dot::<$n, 1>(
+                                            codes,
+                                            &pd_refs,
+                                            n_byte_groups,
+                                            scales_slice,
+                                            range_vecs,
+                                            batch_nq,
+                                            k,
+                                            mask,
+                                            &mut heap_scores,
+                                            &mut heap_indices,
+                                            &mut heap_sizes,
+                                            &mut heap_mins,
+                                            &mut heap_min_idxs,
+                                        );
+                                    }
+                                }};
+                            }
+                            if nq_batch == 10 {
+                                pd_dispatch!(10)
+                            } else {
+                                pd_dispatch!(8)
+                            }
+                        } else if !force_scalar && !query_luts[pad_qi].split.is_empty() {
+                            // Vector-major layout in memory: only this kernel can
+                            // read it, so the choice is made by the layout, not by
+                            // feature detection alone.
+                            let split_refs: Vec<&[u8]> = (0..nq_batch)
+                                .map(|i| {
+                                    let qi = if qi_start + i < qi_end {
+                                        qi_start + i
+                                    } else {
+                                        pad_qi
+                                    };
+                                    query_luts[qi].split.as_slice()
+                                })
+                                .collect();
+                            search_multi_query_vnni_dispatch(
+                                codes,
+                                &split_refs,
+                                &scale_vals,
+                                &bias_vals,
                                 n_byte_groups,
-                                n_vectors,
-                                n_blocks,
-                                mask,
+                                block_bytes,
+                                scales_slice,
+                                range_vecs,
+                                batch_nq,
                                 k,
-                                &mut heap_scores[qo],
-                                &mut heap_indices[qo],
-                                &mut heap_sizes[qo],
-                                &mut heap_mins[qo],
-                                &mut heap_min_idxs[qo],
+                                mask,
+                                &mut heap_scores,
+                                &mut heap_indices,
+                                &mut heap_sizes,
+                                &mut heap_mins,
+                                &mut heap_min_idxs,
                             );
+                        } else if !force_scalar
+                            && is_x86_feature_detected!("avx512bw")
+                            && is_x86_feature_detected!("avx512f")
+                            && is_x86_feature_detected!("avx2")
+                            && is_x86_feature_detected!("fma")
+                        {
+                            // Like the AVX2 arm below: the classic BW kernel
+                            // holds four queries of state, so the 8-wide batch
+                            // is consumed in 4-query chunks (reachable on BW-
+                            // without-VNNI parts, e.g. Cascade Lake).
+                            let mut cs = 0;
+                            while cs < batch_nq {
+                                let ce = (cs + 4).min(batch_nq);
+                                // The kernel's prologue reads 4 lanes of
+                                // luts/scales/biases unconditionally (its
+                                // historical callers padded); pad the chunk
+                                // back to 4 — the epilogue writes only
+                                // `0..nq`, so the padding lanes are inert.
+                                let mut ch_luts = [lut_refs[cs]; 4];
+                                let mut ch_scales = [scale_vals[cs]; 4];
+                                let mut ch_biases = [bias_vals[cs]; 4];
+                                let len = ce - cs;
+                                ch_luts[..len].copy_from_slice(&lut_refs[cs..ce]);
+                                ch_scales[..len].copy_from_slice(&scale_vals[cs..ce]);
+                                ch_biases[..len].copy_from_slice(&bias_vals[cs..ce]);
+                                search_multi_query_avx512bw(
+                                    codes,
+                                    &ch_luts,
+                                    &ch_scales,
+                                    &ch_biases,
+                                    n_byte_groups,
+                                    scales_slice,
+                                    range_vecs,
+                                    ce - cs,
+                                    k,
+                                    mask,
+                                    &mut heap_scores[cs..ce],
+                                    &mut heap_indices[cs..ce],
+                                    &mut heap_sizes[cs..ce],
+                                    &mut heap_mins[cs..ce],
+                                    &mut heap_min_idxs[cs..ce],
+                                );
+                                cs = ce;
+                            }
+                        } else if !force_scalar
+                            && is_x86_feature_detected!("avx2")
+                            && is_x86_feature_detected!("fma")
+                        {
+                            // The AVX2 kernel holds FOUR queries of state
+                            // (`fa: [[__m256; 4]; 4]`); NQ_BATCH grew to 8 for
+                            // the wide AVX-512 kernels (H28), so on AVX2-only
+                            // CPUs the batch is consumed in 4-query chunks —
+                            // handing it the full batch indexed out of bounds
+                            // (caught on hardware without AVX-512).
+                            let mut cs = 0;
+                            while cs < batch_nq {
+                                let ce = (cs + 4).min(batch_nq);
+                                // The kernel's prologue reads 4 lanes of
+                                // luts/scales/biases unconditionally (its
+                                // historical callers padded); pad the chunk
+                                // back to 4 — the epilogue writes only
+                                // `0..nq`, so the padding lanes are inert.
+                                let mut ch_luts = [lut_refs[cs]; 4];
+                                let mut ch_scales = [scale_vals[cs]; 4];
+                                let mut ch_biases = [bias_vals[cs]; 4];
+                                let len = ce - cs;
+                                ch_luts[..len].copy_from_slice(&lut_refs[cs..ce]);
+                                ch_scales[..len].copy_from_slice(&scale_vals[cs..ce]);
+                                ch_biases[..len].copy_from_slice(&bias_vals[cs..ce]);
+                                search_multi_query_avx2(
+                                    codes,
+                                    &ch_luts,
+                                    &ch_scales,
+                                    &ch_biases,
+                                    n_byte_groups,
+                                    scales_slice,
+                                    range_vecs,
+                                    ce - cs,
+                                    k,
+                                    mask,
+                                    &mut heap_scores[cs..ce],
+                                    &mut heap_indices[cs..ce],
+                                    &mut heap_sizes[cs..ce],
+                                    &mut heap_mins[cs..ce],
+                                    &mut heap_min_idxs[cs..ce],
+                                );
+                                cs = ce;
+                            }
+                        } else {
+                            // Neither AVX-512 BW nor AVX2 detected at runtime on
+                            // this x86_64 CPU. Previously this fell through to
+                            // an empty `unsafe { }` block and `heap_sizes` stayed
+                            // at 0 — `search` then returned empty top-k results
+                            // for every query with no error signal. Fall back to
+                            // per-query scalar scoring instead.
+                            // Only reachable with n_ranges == 1 (see the tiling
+                            // gate), so the unsliced buffers are the full index.
+                            for qo in 0..batch_nq {
+                                score_query_into_heap(
+                                    lut_refs[qo],
+                                    scale_vals[qo],
+                                    bias_vals[qo],
+                                    blocked_codes,
+                                    vec_scales,
+                                    bits,
+                                    n_byte_groups,
+                                    n_vectors,
+                                    n_blocks,
+                                    mask,
+                                    k,
+                                    &mut heap_scores[qo],
+                                    &mut heap_indices[qo],
+                                    &mut heap_sizes[qo],
+                                    &mut heap_mins[qo],
+                                    &mut heap_min_idxs[qo],
+                                );
+                            }
                         }
                     }
+
+                    // Raw candidates with indices remapped to absolute; the
+                    // merge below sorts across ranges.
+                    let cands: Vec<Vec<(f32, u64)>> = (0..batch_nq)
+                        .map(|qo| {
+                            let sz = heap_sizes[qo];
+                            heap_scores[qo][..sz]
+                                .iter()
+                                .zip(heap_indices[qo][..sz].iter())
+                                .map(|(&s, &i)| (s, i + vec_start as u64))
+                                .collect()
+                        })
+                        .collect();
+                    (qi_start, cands)
+                })
+                .collect();
+
+            // Merge each query's per-range candidates: (score desc, index asc),
+            // truncate to k — identical selection to the serial heap.
+            let mut merged: Vec<Vec<(f32, u64)>> = vec![Vec::new(); nq];
+            for (qi_start, cands) in tile_results {
+                for (off, c) in cands.into_iter().enumerate() {
+                    merged[qi_start + off].extend(c);
                 }
-
-                // Raw candidates with indices remapped to absolute; the
-                // merge below sorts across ranges.
-                let cands: Vec<Vec<(f32, u64)>> = (0..batch_nq)
-                    .map(|qo| {
-                        let sz = heap_sizes[qo];
-                        heap_scores[qo][..sz]
-                            .iter()
-                            .zip(heap_indices[qo][..sz].iter())
-                            .map(|(&s, &i)| (s, i + vec_start as u64))
-                            .collect()
-                    })
-                    .collect();
-                (qi_start, cands)
-            })
-            .collect();
-
-        // Merge each query's per-range candidates: (score desc, index asc),
-        // truncate to k — identical selection to the serial heap.
-        let mut merged: Vec<Vec<(f32, u64)>> = vec![Vec::new(); nq];
-        for (qi_start, cands) in tile_results {
-            for (off, c) in cands.into_iter().enumerate() {
-                merged[qi_start + off].extend(c);
             }
-        }
-        let merge_one = |mut pairs: Vec<(f32, u64)>| {
-            if buffered {
-                buffered_select(&mut pairs, k);
+            let merge_one = |mut pairs: Vec<(f32, u64)>| {
+                if buffered {
+                    buffered_select(&mut pairs, k);
+                } else {
+                    pairs.sort_unstable_by(|a, b| {
+                        b.0.partial_cmp(&a.0)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                            .then_with(|| a.1.cmp(&b.1))
+                    });
+                }
+                pairs.truncate(k);
+                let s: Vec<f32> = pairs.iter().map(|p| p.0).collect();
+                let i: Vec<i64> = pairs.iter().map(|p| p.1 as i64).collect();
+                (s, i)
+            };
+            // H107: a collector scan hands each query several hundred
+            // candidates per range; merging them one query at a time on the
+            // calling worker was 0.7-1.9 ms of an 11 ms search (P47).
+            if buffered && rayon::current_num_threads() > 1 {
+                merged.into_par_iter().map(merge_one).collect::<Vec<_>>()
             } else {
-                pairs.sort_unstable_by(|a, b| {
-                    b.0.partial_cmp(&a.0)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then_with(|| a.1.cmp(&b.1))
-                });
+                merged.into_iter().map(merge_one).collect::<Vec<_>>()
             }
-            pairs.truncate(k);
-            let s: Vec<f32> = pairs.iter().map(|p| p.0).collect();
-            let i: Vec<i64> = pairs.iter().map(|p| p.1 as i64).collect();
-            (s, i)
-        };
-        // H107: a collector scan hands each query several hundred
-        // candidates per range; merging them one query at a time on the
-        // calling worker was 0.7-1.9 ms of an 11 ms search (P47).
-        if buffered && rayon::current_num_threads() > 1 {
-            merged.into_par_iter().map(merge_one).collect::<Vec<_>>()
-        } else {
-            merged.into_iter().map(merge_one).collect::<Vec<_>>()
-        }
         }
     };
 
@@ -6956,10 +7756,20 @@ fn scan_with_luts(
                     &mut heap_min,
                     &mut heap_mi,
                 );
-                let mut pairs: Vec<(f32, u64)> = heap_s[..heap_sz].iter()
-                    .zip(heap_i[..heap_sz].iter()).map(|(&s, &i)| (s, i)).collect();
-                pairs.sort_unstable_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(&b.1)));
-                (pairs.iter().map(|p| p.0).collect(), pairs.iter().map(|p| p.1 as i64).collect())
+                let mut pairs: Vec<(f32, u64)> = heap_s[..heap_sz]
+                    .iter()
+                    .zip(heap_i[..heap_sz].iter())
+                    .map(|(&s, &i)| (s, i))
+                    .collect();
+                pairs.sort_unstable_by(|a, b| {
+                    b.0.partial_cmp(&a.0)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| a.1.cmp(&b.1))
+                });
+                (
+                    pairs.iter().map(|p| p.0).collect(),
+                    pairs.iter().map(|p| p.1 as i64).collect(),
+                )
             })
             .collect();
         results
@@ -7055,14 +7865,36 @@ mod gate_tests {
         assert!(!single_query_parallelizes(n_vectors));
         for &min_tile in &[1usize, 8, 64, MIN_TILE_BLOCKS] {
             assert_eq!(
-                n_block_ranges(1, 1, n_blocks, n_vectors, 10, 16, TILES_PER_THREAD, min_tile, false),
+                n_block_ranges(
+                    1,
+                    1,
+                    n_blocks,
+                    n_vectors,
+                    10,
+                    16,
+                    TILES_PER_THREAD,
+                    min_tile,
+                    false
+                ),
                 1,
                 "nq=1 below the pool gate split the block axis at min_tile={min_tile}",
             );
         }
         // The clamp is specific to nq == 1: a real batch at the same
         // size still tiles.
-        assert!(n_block_ranges(64, 16, n_blocks, n_vectors, 10, 16, TILES_PER_THREAD, 1, false) > 1);
+        assert!(
+            n_block_ranges(
+                64,
+                16,
+                n_blocks,
+                n_vectors,
+                10,
+                16,
+                TILES_PER_THREAD,
+                1,
+                false
+            ) > 1
+        );
     }
 
     /// Above the gate a single query does split, so routing it through
@@ -7090,7 +7922,11 @@ mod gate_tests {
     /// Packs a bool mask the way `try_search_with_mask` does.
     fn pack_mask(m: &[bool]) -> Vec<u64> {
         m.chunks(64)
-            .map(|c| c.iter().enumerate().fold(0u64, |w, (bit, &b)| w | ((b as u64) << bit)))
+            .map(|c| {
+                c.iter()
+                    .enumerate()
+                    .fold(0u64, |w, (bit, &b)| w | ((b as u64) << bit))
+            })
             .collect()
     }
 
@@ -7113,7 +7949,10 @@ mod gate_tests {
         // A contiguous tenth: a quarter of the gate's blocks.
         let mut tenth = vec![false; n_vectors];
         tenth[..n_vectors / 10].fill(true);
-        assert_eq!(allowed_blocks(Some(&pack_mask(&tenth)), n_blocks), (n_vectors / 10).div_ceil(BLOCK));
+        assert_eq!(
+            allowed_blocks(Some(&pack_mask(&tenth)), n_blocks),
+            (n_vectors / 10).div_ceil(BLOCK)
+        );
         assert_eq!(single_query_workers(Some(&pack_mask(&tenth)), n_blocks), 1);
         // One vector in every block: as many allowed blocks as an
         // unmasked index, and the odd blocks test the high half-word.
@@ -7121,16 +7960,28 @@ mod gate_tests {
         for b in 0..n_blocks {
             sparse[b * BLOCK + 7] = true;
         }
-        assert_eq!(allowed_blocks(Some(&pack_mask(&sparse)), n_blocks), n_blocks);
-        assert_eq!(single_query_workers(Some(&pack_mask(&sparse)), n_blocks), threads);
+        assert_eq!(
+            allowed_blocks(Some(&pack_mask(&sparse)), n_blocks),
+            n_blocks
+        );
+        assert_eq!(
+            single_query_workers(Some(&pack_mask(&sparse)), n_blocks),
+            threads
+        );
         // Exactly the gate's worth of blocks is parallel; one fewer is not.
         let mut at_gate = vec![false; n_vectors];
         for b in 0..SINGLE_QUERY_PARALLEL_MIN_BLOCKS {
             at_gate[b * BLOCK] = true;
         }
-        assert_eq!(single_query_workers(Some(&pack_mask(&at_gate)), n_blocks), threads);
+        assert_eq!(
+            single_query_workers(Some(&pack_mask(&at_gate)), n_blocks),
+            threads
+        );
         at_gate[0] = false;
-        assert_eq!(single_query_workers(Some(&pack_mask(&at_gate)), n_blocks), 1);
+        assert_eq!(
+            single_query_workers(Some(&pack_mask(&at_gate)), n_blocks),
+            1
+        );
     }
 
     /// The bindings decide whether a masked nq=1 search enters the pool
@@ -7167,7 +8018,10 @@ mod gate_tests {
                 core && rayon::current_num_threads() > 1,
             );
         }
-        assert_eq!(single_query_parallelizes_masked(n_vectors, None), single_query_parallelizes(n_vectors));
+        assert_eq!(
+            single_query_parallelizes_masked(n_vectors, None),
+            single_query_parallelizes(n_vectors)
+        );
     }
 
     /// Pin the tile target where it is the binding term: enough blocks
@@ -7182,7 +8036,17 @@ mod gate_tests {
         let n_blocks = 100 * MIN_TILE_BLOCKS; // block cap = 100 >> target
         let n_vectors = n_blocks * BLOCK;
         assert_eq!(
-            n_block_ranges(64, 16, n_blocks, n_vectors, 1, 16, TILES_PER_THREAD, MIN_TILE_BLOCKS, false),
+            n_block_ranges(
+                64,
+                16,
+                n_blocks,
+                n_vectors,
+                1,
+                16,
+                TILES_PER_THREAD,
+                MIN_TILE_BLOCKS,
+                false
+            ),
             TILES_PER_THREAD,
             "with both caps clear, the range count IS the per-worker tile target",
         );
@@ -7231,7 +8095,17 @@ mod gate_tests {
         // here; `the_tile_target_binds_when_the_caps_do_not` pins it.
         // Update this number deliberately if a cap moves.
         assert_eq!(
-            n_block_ranges(64, 16, n_blocks, n_vectors, 10, 16, TILES_PER_THREAD, MIN_TILE_BLOCKS, false),
+            n_block_ranges(
+                64,
+                16,
+                n_blocks,
+                n_vectors,
+                10,
+                16,
+                TILES_PER_THREAD,
+                MIN_TILE_BLOCKS,
+                false
+            ),
             4,
             "baseline range count changed; the rows below prove only that \
              the guard fires, so this is the one place the arithmetic \
@@ -7249,14 +8123,34 @@ mod gate_tests {
         // 1-thread sentinel, so the inline nq==1 path sees
         // `rayon::current_num_threads() == 1`.
         assert_eq!(
-            n_block_ranges(64, 1, n_blocks, n_vectors, 10, 1, TILES_PER_THREAD, MIN_TILE_BLOCKS, false),
+            n_block_ranges(
+                64,
+                1,
+                n_blocks,
+                n_vectors,
+                10,
+                1,
+                TILES_PER_THREAD,
+                MIN_TILE_BLOCKS,
+                false
+            ),
             1,
             "a single-threaded pool must not split the block axis",
         );
 
         // serial alone.
         assert_eq!(
-            n_block_ranges(64, 16, n_blocks, n_vectors, 10, 16, TILES_PER_THREAD, MIN_TILE_BLOCKS, true),
+            n_block_ranges(
+                64,
+                16,
+                n_blocks,
+                n_vectors,
+                10,
+                16,
+                TILES_PER_THREAD,
+                MIN_TILE_BLOCKS,
+                true
+            ),
             1,
             "an explicitly serial call must not split the block axis",
         );
@@ -7270,7 +8164,17 @@ mod gate_tests {
         // n_threads row above had.
         let small = (SINGLE_QUERY_PARALLEL_MIN_BLOCKS - 1) * BLOCK;
         assert_eq!(
-            n_block_ranges(1, 1, small.div_ceil(BLOCK), small, 10, 16, TILES_PER_THREAD, 1, false),
+            n_block_ranges(
+                1,
+                1,
+                small.div_ceil(BLOCK),
+                small,
+                10,
+                16,
+                TILES_PER_THREAD,
+                1,
+                false
+            ),
             1,
             "nq=1 below the pool gate must not split the block axis (#147)",
         );
@@ -7292,9 +8196,18 @@ mod gate_tests {
         // All false is the only combination that may run parallel.
         assert!(!serial_required(false, true, false));
 
-        assert!(serial_required(true, true, false), "a mask alone must force serial");
-        assert!(serial_required(false, false, false), "absent SIMD alone must force serial");
-        assert!(serial_required(false, true, true), "forced scalar alone must force serial");
+        assert!(
+            serial_required(true, true, false),
+            "a mask alone must force serial"
+        );
+        assert!(
+            serial_required(false, false, false),
+            "absent SIMD alone must force serial"
+        );
+        assert!(
+            serial_required(false, true, true),
+            "forced scalar alone must force serial"
+        );
 
         // And any combination stays serial.
         assert!(serial_required(true, false, true));
@@ -7371,10 +8284,18 @@ mod gate_tests {
             let lo = (q_rot_row[2 * g + 1] * inv_qs).round().clamp(-127.0, 127.0) as i8;
             let hi = (q_rot_row[2 * g] * inv_qs).round().clamp(-127.0, 127.0) as i8;
             assert_eq!(pd.weights[q4 * 8 + j], lo, "low-nibble weight of group {g}");
-            assert_eq!(pd.weights[q4 * 8 + 4 + j], hi, "high-nibble weight of group {g}");
+            assert_eq!(
+                pd.weights[q4 * 8 + 4 + j],
+                hi,
+                "high-nibble weight of group {g}"
+            );
         }
         let wsum: i32 = pd.weights.iter().map(|&w| w as i32).sum();
-        assert_eq!(pd.zero, -128 * wsum, "accumulator seed must cancel the +128 bias");
+        assert_eq!(
+            pd.zero,
+            -128 * wsum,
+            "accumulator seed must cancel the +128 bias"
+        );
     }
 
     /// The SMMLA A-operand builders are pure shuffles of
@@ -7398,8 +8319,16 @@ mod gate_tests {
                 let dst = q4 * 16; // one pair
                 let w = &pd.weights[q4 * 8..q4 * 8 + 8];
                 for j in 0..4 {
-                    assert_eq!(a[dst + r * 8 + 2 * j], w[4 + j], "even dim, quad {q4} row {r} j {j}");
-                    assert_eq!(a[dst + r * 8 + 2 * j + 1], w[j], "odd dim, quad {q4} row {r} j {j}");
+                    assert_eq!(
+                        a[dst + r * 8 + 2 * j],
+                        w[4 + j],
+                        "even dim, quad {q4} row {r} j {j}"
+                    );
+                    assert_eq!(
+                        a[dst + r * 8 + 2 * j + 1],
+                        w[j],
+                        "odd dim, quad {q4} row {r} j {j}"
+                    );
                 }
             }
         }
@@ -7412,8 +8341,16 @@ mod gate_tests {
                 for j in 0..8 {
                     let g = 8 * q8 + j;
                     let (q4, slot) = (g / 4, g % 4);
-                    assert_eq!(a8[dst + r * 8 + j], pd.weights[q4 * 8 + 4 + slot], "even dim, oct {q8} row {r} j {j}");
-                    assert_eq!(a8[dst + 16 + r * 8 + j], pd.weights[q4 * 8 + slot], "odd dim, oct {q8} row {r} j {j}");
+                    assert_eq!(
+                        a8[dst + r * 8 + j],
+                        pd.weights[q4 * 8 + 4 + slot],
+                        "even dim, oct {q8} row {r} j {j}"
+                    );
+                    assert_eq!(
+                        a8[dst + 16 + r * 8 + j],
+                        pd.weights[q4 * 8 + slot],
+                        "odd dim, oct {q8} row {r} j {j}"
+                    );
                 }
             }
         }

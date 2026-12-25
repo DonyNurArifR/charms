@@ -292,10 +292,9 @@ impl fmt::Display for SearchError {
                 "invalid query value at query {query_index}, coord {coord_index}: {value} \
                  (must be finite and |value| < 1e16 to avoid f32 overflow)",
             ),
-            Self::MaskLengthMismatch { expected, got } => write!(
-                f,
-                "mask length {got} does not match index size {expected}",
-            ),
+            Self::MaskLengthMismatch { expected, got } => {
+                write!(f, "mask length {got} does not match index size {expected}",)
+            }
         }
     }
 }
@@ -442,7 +441,11 @@ impl fmt::Display for FromPartsError {
             Self::DimTooLarge { dim, max } => {
                 write!(f, "dim {dim} exceeds maximum {max}")
             }
-            Self::PackedCodesSizeOverflow { n_vectors, dim, bit_width } => write!(
+            Self::PackedCodesSizeOverflow {
+                n_vectors,
+                dim,
+                bit_width,
+            } => write!(
                 f,
                 "packed code size n_vectors({n_vectors}) * dim({dim}) * \
                  bit_width({bit_width}) / 8 overflows usize",
@@ -454,12 +457,18 @@ impl fmt::Display for FromPartsError {
             Self::ScalesLengthMismatch { expected, got } => {
                 write!(f, "scales length {got} != n_vectors {expected}")
             }
-            Self::TqplusLengthMismatch { shift_len, scale_len } => write!(
+            Self::TqplusLengthMismatch {
+                shift_len,
+                scale_len,
+            } => write!(
                 f,
                 "tqplus_shift length {shift_len} != tqplus_scale length {scale_len}",
             ),
             Self::TqplusLengthNotDim { got, dim } => {
-                write!(f, "non-empty TQ+ calibration length {got} must equal dim {dim}")
+                write!(
+                    f,
+                    "non-empty TQ+ calibration length {got} must equal dim {dim}"
+                )
             }
             Self::InvalidScaleValue { slot, value } => write!(
                 f,
@@ -480,16 +489,25 @@ impl fmt::Display for FromPartsError {
                  across every coordinate)",
             ),
             Self::LazyMustHaveZeroVectors(n) => {
-                write!(f, "lazy (uncommitted-dim) index must have n_vectors=0, got {n}")
+                write!(
+                    f,
+                    "lazy (uncommitted-dim) index must have n_vectors=0, got {n}"
+                )
             }
             Self::LazyMustHaveEmptyPackedCodes(len) => {
-                write!(f, "lazy index must have empty packed_codes, got length {len}")
+                write!(
+                    f,
+                    "lazy index must have empty packed_codes, got length {len}"
+                )
             }
             Self::LazyMustHaveEmptyScales(len) => {
                 write!(f, "lazy index must have empty scales, got length {len}")
             }
             Self::LazyMustHaveEmptyTqplus(len) => {
-                write!(f, "lazy index must have empty TQ+ calibration, got length {len}")
+                write!(
+                    f,
+                    "lazy index must have empty TQ+ calibration, got length {len}"
+                )
             }
         }
     }
@@ -595,14 +613,12 @@ impl fmt::Display for CalibrateError {
                  report Calibrated while behaving as Uncalibrated. Pass a \
                  representative sample with real variation."
             ),
-            Self::SampleTooSmall { rows, min } => write!(
-                f,
-                "calibration sample has {rows} rows, need at least {min}"
-            ),
-            Self::DimMismatch { existing, got } => write!(
-                f,
-                "dim mismatch: index dim={existing}, sample dim={got}"
-            ),
+            Self::SampleTooSmall { rows, min } => {
+                write!(f, "calibration sample has {rows} rows, need at least {min}")
+            }
+            Self::DimMismatch { existing, got } => {
+                write!(f, "dim mismatch: index dim={existing}, sample dim={got}")
+            }
             Self::ZeroDim => write!(f, "dim is 0: the calibration sample has no columns"),
             Self::DimNotMultipleOf8(dim) => {
                 write!(f, "dim must be a multiple of 8, got {dim}")

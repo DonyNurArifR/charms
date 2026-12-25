@@ -6,7 +6,7 @@ rust-version = "1.89"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-turbovec = { path = "../../third_party/turbovec" }
+turbovec = { version = "=1.1.2", path = "../../third_party/turbovec" }
 # default-features off: the default `cli` feature pulls in terminal tooling Charms does not use
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

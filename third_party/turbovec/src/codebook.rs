@@ -4,7 +4,7 @@
 //! follows Beta((d-1)/2, (d-1)/2) on [-1, 1]. This module computes optimal
 //! quantization boundaries and centroids for that distribution.
 
-use statrs::distribution::{Beta, ContinuousCDF, Continuous};
+use statrs::distribution::{Beta, Continuous, ContinuousCDF};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -64,7 +64,6 @@ pub(crate) fn codebook(bits: usize, dim: usize) -> (Vec<f32>, Vec<f32>) {
     }
     computed
 }
-
 
 fn lloyd_max(bits: usize, dim: usize, max_iter: usize, tol: f64) -> (Vec<f32>, Vec<f32>) {
     let a = (dim as f64 - 1.0) / 2.0;
@@ -200,10 +199,16 @@ mod tests {
                 // Ordering is what the boundary scan in the quantize
                 // kernel relies on: code = count of boundaries below x.
                 for w in boundaries.windows(2) {
-                    assert!(w[0] < w[1], "bits={bits} dim={dim}: boundaries not ascending");
+                    assert!(
+                        w[0] < w[1],
+                        "bits={bits} dim={dim}: boundaries not ascending"
+                    );
                 }
                 for w in centroids.windows(2) {
-                    assert!(w[0] < w[1], "bits={bits} dim={dim}: centroids not ascending");
+                    assert!(
+                        w[0] < w[1],
+                        "bits={bits} dim={dim}: centroids not ascending"
+                    );
                 }
             }
         }
