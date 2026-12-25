@@ -169,6 +169,10 @@ pub struct QuarantinedDocument {
     pub text: String,
     /// Field name to value. Timestamps are written as RFC 3339 strings.
     pub metadata: Map<String, Value>,
+    /// The stored original vector, when the collection keeps vectors. Omitted otherwise, so quarantines of other
+    /// collections are written and read as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector: Option<Vec<f32>>,
 }
 
 /// A quarantine read back from disk.
@@ -408,7 +412,10 @@ fn write_quarantine(
         version: MANIFEST_VERSION,
         collection: name.to_string(),
         log_bytes: log.log_len(),
-        documents: docs.iter().map(quarantined).collect(),
+        documents: docs
+            .iter()
+            .map(|row| Ok(quarantined(row, log.vector_of(row.id)?)))
+            .collect::<Result<Vec<_>, CharmsError>>()?,
         vectors: vectors.to_vec(),
         index_snapshot,
         log_tail,
@@ -471,7 +478,7 @@ fn temp_name(dst: &Path) -> PathBuf {
     dst.with_file_name(name)
 }
 
-fn quarantined(row: &DocumentRow) -> QuarantinedDocument {
+fn quarantined(row: &DocumentRow, vector: Option<Vec<f32>>) -> QuarantinedDocument {
     QuarantinedDocument {
         id: row.id,
         text: row.text.clone(),
@@ -480,6 +487,7 @@ fn quarantined(row: &DocumentRow) -> QuarantinedDocument {
             .iter()
             .map(|(field, value)| (field.clone(), meta_json(value)))
             .collect(),
+        vector,
     }
 }
 
@@ -893,6 +901,36 @@ mod tests {
         );
         assert_eq!(quarantine_dirs(&dir).len(), 1);
         fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The quarantine of a collection that keeps vectors holds each removed document's original vector, so the
+    /// repair can be undone by adding the document back.
+    #[test]
+    fn repair_quarantines_the_removed_documents_vector_when_vectors_are_kept() {
+        let dir = temp_dir("repair-kept-vectors");
+        {
+            let db = VectorDB::open(&dir).unwrap();
+            let c = db.create_collection_with("c", Some(8), 4, true).unwrap();
+            let batch: Vec<Record> = [1u64, 2, 3, 4].iter().map(|&id| rec(id)).collect();
+            c.add_many(&batch).unwrap();
+            db.flush().unwrap();
+        }
+        edit_index(&dir, |s| {
+            s.remove(2);
+            s.add(&v(9.0), 99).unwrap();
+        });
+        assert!(VectorDB::open(&dir).is_err());
+
+        let report = repair_collection(&dir, "c").unwrap();
+        assert_eq!(report.documents_removed, vec![2]);
+        let quarantine = read_quarantine(report.quarantine.as_ref().unwrap()).unwrap();
+        assert_eq!(quarantine.documents.len(), 1);
+        assert_eq!(quarantine.documents[0].id, 2);
+        assert_eq!(
+            quarantine.documents[0].vector.as_deref(),
+            Some(v(2.0).as_slice()),
+            "the quarantine must hold the removed document's original vector"
+        );
     }
 
     // (j) Interrupted repair.

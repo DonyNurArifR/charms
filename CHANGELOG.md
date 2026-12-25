@@ -5,6 +5,11 @@ project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the
 
 ## Unreleased
 
+## 1.6.1
+
+### Changed
+- A repair quarantines each removed document's original vector when its collection keeps vectors, so the document can be added back exactly. The quarantine file gains an optional `vector` field per document; quarantines of other collections are unchanged, and older readers ignore the field.
+
 ## 1.6.0
 
 ### Added

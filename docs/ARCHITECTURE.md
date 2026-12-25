@@ -223,9 +223,9 @@ Known limits, which are not closed by the current change:
   V1_PROGRESS.md).
 - A crash between a delete's index sync and its tombstone now refuses to open until repair. Before the change it finished
   the delete on reopen.
-- The quarantine keeps the quantized index, not the original floats. A collection created with `keep_vectors` stores
-  each float vector in the document log, but the quarantine does not copy it. A repaired vector can only be restored by
-  adding it again from source data.
+- The quarantine keeps the quantized index, not the original floats. For a collection created with `keep_vectors`, each
+  removed document's original vector is also in the quarantine, so the document can be added back exactly. For other
+  collections, a repaired vector can only be restored by adding it again from source data.
 
 The rules for what each crash state leaves behind are in STORAGE.md, "What a failure leaves behind" and "Reconciliation
 on open".

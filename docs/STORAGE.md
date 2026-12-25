@@ -165,7 +165,7 @@ database lock, so the database must be closed, and then:
    before anything is removed or changed. It holds a copy of the index file as it was (byte for byte; Charms keeps the
    quantized index, not the original vectors, so this copy is the only record of the removed vectors), the torn tail of
    the log (the bytes past its last valid frame, which step 3 truncates), and `manifest.json` with each removed
-   document's id, text and metadata, and the removed vector ids. Each file is synced and renamed into place, the
+   document's id, text and metadata (and its original vector, when the collection keeps vectors), and the removed vector ids. Each file is synced and renamed into place, the
    `quarantine/` directory entry is synced when it is created, and the manifest is written last, so a quarantine without a
    manifest is incomplete. `read_quarantine(dir)` reads one back.
 3. Settles an interrupted compaction, removes the stale catalog temporary, and truncates the torn tail. Only now does

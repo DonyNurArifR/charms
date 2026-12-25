@@ -914,6 +914,9 @@ fn read_quarantine<'py>(py: Python<'py>, dir: &str) -> PyResult<Bound<'py, PyDic
             metadata.set_item(key, json_to_py(py, value)?)?;
         }
         entry.set_item("metadata", metadata)?;
+        if let Some(vector) = &doc.vector {
+            entry.set_item("vector", vector.clone())?;
+        }
         documents.append(entry)?;
     }
     let d = PyDict::new(py);
