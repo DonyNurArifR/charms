@@ -87,7 +87,7 @@ fn main() {
             vectors.add(&vector(i, dim), i).unwrap();
         }
     }
-    vectors.sync(dir.join("vectors.cvec")).unwrap();
+    vectors.sync(Some(&dir.join("vectors.cvec"))).unwrap();
     drop(docs);
     let t = Instant::now();
     let docs = DocStore::open(

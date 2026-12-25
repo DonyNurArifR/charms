@@ -77,7 +77,8 @@ enum Persist {
 
 /// The catalog. Every method that changes it persists before returning.
 pub struct Catalog {
-    path: PathBuf,
+    /// `None` for an in-memory database, whose catalog is never written.
+    path: Option<PathBuf>,
     entries: Mutex<BTreeMap<String, Entry>>,
     /// Test hooks: the next write fails before or after its rename.
     #[cfg(test)]
@@ -91,6 +92,18 @@ pub struct Catalog {
 pub const CATALOG_VERSION: u32 = 3;
 
 impl Catalog {
+    /// A catalog that lives only in memory. Nothing is written, and nothing is read on open.
+    pub fn in_memory() -> Self {
+        Self {
+            path: None,
+            entries: Mutex::new(BTreeMap::new()),
+            #[cfg(test)]
+            fail_persist_before_rename: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            fail_persist_after_rename: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
     pub fn open(path: &Path) -> Result<Self, CharmsError> {
         let entries = if path.exists() {
             let text = fs::read_to_string(path).map_err(io_err)?;
@@ -111,7 +124,7 @@ impl Catalog {
             BTreeMap::new()
         };
         Ok(Self {
-            path: path.to_path_buf(),
+            path: Some(path.to_path_buf()),
             entries: Mutex::new(entries),
             #[cfg(test)]
             fail_persist_before_rename: std::sync::atomic::AtomicBool::new(false),
@@ -129,7 +142,9 @@ impl Catalog {
     /// Removes a temporary catalog left by an interrupted write. It is never the catalog. Opening does this
     /// only after every collection has passed its checks, so a refused open removes nothing.
     pub fn clear_stale_temp(&self) {
-        let _ = fs::remove_file(self.path.with_extension("json.tmp"));
+        if let Some(path) = &self.path {
+            let _ = fs::remove_file(path.with_extension("json.tmp"));
+        }
     }
 
     pub fn get(&self, name: &str) -> Result<Option<Entry>, CharmsError> {
@@ -197,13 +212,16 @@ impl Catalog {
     /// the rename leaves the old catalog, and the temporary file is removed. A failure after it may
     /// leave the new catalog, and that is reported as `MaybeApplied`.
     fn persist(&self, map: &BTreeMap<String, Entry>) -> Result<(), Persist> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
         let file = CatalogFile {
             version: CATALOG_VERSION,
             collections: map.values().cloned().collect(),
         };
         let text = serde_json::to_string_pretty(&file)
             .map_err(|e| Persist::NotApplied(CharmsError::PersistenceError(e.to_string())))?;
-        let tmp = self.path.with_extension("json.tmp");
+        let tmp = path.with_extension("json.tmp");
         let before_rename = (|| -> Result<(), CharmsError> {
             let mut out = File::create(&tmp).map_err(io_err)?;
             out.write_all(text.as_bytes()).map_err(io_err)?;
@@ -217,7 +235,7 @@ impl Catalog {
                     "injected catalog failure before rename".into(),
                 ));
             }
-            fs::rename(&tmp, &self.path).map_err(io_err)
+            fs::rename(&tmp, path).map_err(io_err)
         })();
         if let Err(e) = before_rename {
             let _ = fs::remove_file(&tmp);
@@ -232,6 +250,6 @@ impl Catalog {
                 "injected catalog failure after rename".into(),
             )));
         }
-        sync_parent(&self.path).map_err(Persist::MaybeApplied)
+        sync_parent(path).map_err(Persist::MaybeApplied)
     }
 }

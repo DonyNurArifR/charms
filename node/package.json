@@ -3,17 +3,18 @@
   "version": "1.6.2",
   "description": "Embedded vector database with typed metadata filtering (Rust core, TurboVec + document log)",
   "license": "MIT OR Apache-2.0",
-  "main": "index.js",
+  "main": "index.mjs",
   "types": "index.d.ts",
   "files": [
-    "index.js",
+    "index.mjs",
     "index.d.ts",
-    "native.js",
+    "charms.mjs",
+    "native.cjs",
     "native.d.ts",
     "*.node"
   ],
   "engines": {
-    "node": ">=20.17"
+    "node": ">=22.12"
   },
   "napi": {
     "binaryName": "charms",
@@ -26,10 +27,11 @@
     ]
   },
   "scripts": {
-    "build": "napi build --platform --release --manifest-path ../crates/charms-node/Cargo.toml --output-dir . --js native.js --dts native.d.ts",
+    "build": "napi build --platform --release --manifest-path ../crates/charms-node/Cargo.toml --output-dir . --js native.cjs --dts native.d.ts",
     "test": "node --test test/charms.test.mjs"
   },
   "devDependencies": {
     "@napi-rs/cli": "^3.13.0"
-  }
+  },
+  "type": "module"
 }

@@ -78,7 +78,7 @@ fn main() {
         for _ in 0..group {
             let staged = stage(&mut docs, &mut store, dim, next);
             next += 50;
-            store.sync(&index).unwrap();
+            store.sync(Some(&index)).unwrap();
             docs.sync().unwrap();
             docs.commit(staged);
         }
@@ -97,7 +97,7 @@ fn main() {
             staged.push(stage(&mut docs, &mut store, dim, next));
             next += 50;
         }
-        store.sync(&index).unwrap();
+        store.sync(Some(&index)).unwrap();
         docs.sync().unwrap();
         for s in staged {
             docs.commit(s);

@@ -303,7 +303,7 @@ pub fn repair_collection(path: impl AsRef<Path>, name: &str) -> Result<RepairRep
     for id in &vectors {
         store.remove(*id);
     }
-    store.sync(&index)?;
+    store.sync(Some(&index))?;
     stop_at(RepairStop::IndexSynced)?;
 
     let log_len = docs.log_len();
@@ -598,7 +598,7 @@ mod tests {
         let path = index_path_of(dir);
         let mut store = VectorStore::load(&path, Some(8)).unwrap();
         edit(&mut store);
-        store.sync(&path).unwrap();
+        store.sync(Some(&path)).unwrap();
     }
 
     /// Every file under `dir` except the quarantine, by relative path, with its bytes.
@@ -1315,7 +1315,7 @@ mod review_regressions {
         let mut store = crate::storage::VectorStore::load(&ipath, Some(8)).unwrap();
         store.remove(2);
         store.add(&v(9.0), 99).unwrap();
-        store.sync(&ipath).unwrap();
+        store.sync(Some(&ipath)).unwrap();
         drop(store);
         let before = files(&dir);
         let dirs_before: Vec<_> = fs::read_dir(&dir)

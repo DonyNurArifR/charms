@@ -8,7 +8,7 @@ npm install charms-db
 ```
 
 ```js
-const { openDatabase } = require('charms-db');
+import { openDatabase } from 'charms-db';
 
 const db = openDatabase('./my_vectors');
 const docs = db.createCollection('documents', { dimension: 3 });
@@ -51,7 +51,7 @@ Every error is a `CharmsError` with a `code`, such as `DIMENSION_MISMATCH`, `INV
 `COLLECTION_NOT_FOUND`.
 
 ```js
-const { CharmsError } = require('charms-db');
+import { CharmsError } from 'charms-db';
 try {
   docs.add(2, [1, 0], 'wrong size');
 } catch (e) {
@@ -65,6 +65,8 @@ Ids are whole numbers from 0 to 2^53 - 1 (JavaScript's exact integer range). The
 2^63 - 1.
 
 ## Platforms
+
+Requires Node.js 22.12 or later. The package is ES modules: use `import`, not `require`.
 
 Prebuilt binaries are planned for macOS (Apple Silicon and Intel), Linux (x86_64 and aarch64) and Windows (x86_64).
 Until they are published, installing from a checkout needs a Rust toolchain: run `npm install && npm run build` in

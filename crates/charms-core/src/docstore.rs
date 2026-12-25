@@ -198,6 +198,8 @@ pub struct DocStore {
     /// The append handle. `None` only while compaction has released it for the rename, or for a log
     /// that does not exist yet.
     file: Option<File>,
+    /// The log's bytes when the log lives in memory (an in-memory database). `None` for a file log.
+    memory: Option<Vec<u8>>,
     len: u64,
     /// The offset just past the last valid frame, and the file's length, as replayed. They differ
     /// only for a torn tail, which `truncate_torn_tail` removes.
@@ -297,6 +299,13 @@ impl DocStore {
         Ok(store)
     }
 
+    /// An empty log that lives in memory. Nothing is written to disk, and it is never compacted.
+    pub(crate) fn memory(fields: Vec<(String, FieldKind)>) -> Self {
+        let mut store = Self::empty(PathBuf::new(), None, 0, fields);
+        store.memory = Some(Vec::new());
+        store
+    }
+
     /// The log of a collection that has no file yet. Nothing is written until `create`.
     pub(crate) fn absent(path: &Path, fields: Vec<(String, FieldKind)>) -> Self {
         Self::empty(path.to_path_buf(), None, 0, fields)
@@ -365,6 +374,7 @@ impl DocStore {
         Self {
             path,
             file,
+            memory: None,
             len,
             valid_end: len,
             file_end: len,
@@ -549,6 +559,12 @@ impl DocStore {
     }
 
     fn write_bytes(&mut self, buf: &[u8], old_len: u64) -> Result<(), CharmsError> {
+        if let Some(bytes) = self.memory.as_mut() {
+            bytes.truncate(old_len as usize);
+            bytes.extend_from_slice(buf);
+            self.len = old_len + buf.len() as u64;
+            return Ok(());
+        }
         let file = self.handle_mut()?;
         let result = file
             .seek(SeekFrom::Start(old_len))
@@ -570,7 +586,11 @@ impl DocStore {
                 "injected undo failure".into(),
             ));
         }
-        self.handle()?.set_len(staged.old_len).map_err(io_err)?;
+        if let Some(bytes) = self.memory.as_mut() {
+            bytes.truncate(staged.old_len as usize);
+        } else {
+            self.handle()?.set_len(staged.old_len).map_err(io_err)?;
+        }
         self.len = staged.old_len;
         Ok(())
     }
@@ -618,13 +638,20 @@ impl DocStore {
 
     /// Flushes the log to stable storage.
     pub fn sync(&mut self) -> Result<(), CharmsError> {
+        if self.memory.is_some() {
+            return Ok(());
+        }
         self.handle()?.sync_data().map_err(io_err)
     }
 
     /// A second handle to the log, for syncing it without holding the collection lock. Syncing
     /// through it flushes every write made through the log, since both handles refer to one file.
-    pub fn sync_handle(&self) -> Result<File, CharmsError> {
-        self.handle()?.try_clone().map_err(io_err)
+    /// `None` for a log in memory: there is nothing to sync.
+    pub fn sync_handle(&self) -> Result<Option<File>, CharmsError> {
+        if self.memory.is_some() {
+            return Ok(None);
+        }
+        self.handle()?.try_clone().map(Some).map_err(io_err)
     }
 
     /// True when dead rows are worth reclaiming: more dead than live, and enough to matter.
@@ -635,6 +662,10 @@ impl DocStore {
     /// Whether the log would be due for compaction after `deleting` more documents are removed.
     /// Called before the delete, so that the recorded lengths can be lowered first.
     pub fn compaction_due_after(&self, deleting: usize) -> bool {
+        // A log in memory is kept whole: compaction rewrites a file, and there is none.
+        if self.memory.is_some() {
+            return false;
+        }
         let dead = self.dead + deleting;
         let live = self.live - deleting;
         dead > 4096 && dead > live
@@ -775,6 +806,20 @@ impl DocStore {
         self.reopen()
     }
 
+    /// Reads committed bytes of the log at `offset`, from the memory buffer or the file.
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> Result<(), CharmsError> {
+        if let Some(bytes) = &self.memory {
+            let start = offset as usize;
+            let end = start + buf.len();
+            let src = bytes.get(start..end).ok_or_else(|| {
+                CharmsError::PersistenceError("document log read is past its end".into())
+            })?;
+            buf.copy_from_slice(src);
+            return Ok(());
+        }
+        read_exact_at(self.handle()?, buf, offset)
+    }
+
     fn handle(&self) -> Result<&File, CharmsError> {
         self.file
             .as_ref()
@@ -805,14 +850,14 @@ impl DocStore {
         };
         let r = self.rows[row as usize];
         let mut payload = vec![0u8; r.payload_len as usize];
-        read_exact_at(self.handle()?, &mut payload, r.payload_off)?;
+        self.read_at(&mut payload, r.payload_off)?;
         decode_vector(&payload)
     }
 
     fn read_row(&self, row: u32) -> Result<DocumentRow, CharmsError> {
         let r = self.rows[row as usize];
         let mut payload = vec![0u8; r.payload_len as usize];
-        read_exact_at(self.handle()?, &mut payload, r.payload_off)?;
+        self.read_at(&mut payload, r.payload_off)?;
         decode_put(&payload, &self.fields)
     }
 
@@ -1807,6 +1852,15 @@ const CRC_TABLE: [u32; 256] = {
     }
     table
 };
+
+// Targets with no file system (wasm32-unknown-unknown). A file-backed log cannot exist there; the in-memory
+// log never reads through a file.
+#[cfg(not(any(unix, windows)))]
+fn read_exact_at(_file: &File, _buf: &mut [u8], _offset: u64) -> Result<(), CharmsError> {
+    Err(CharmsError::PersistenceError(
+        "file-backed databases are not supported on this target".into(),
+    ))
+}
 
 #[cfg(unix)]
 fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> Result<(), CharmsError> {

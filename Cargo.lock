@@ -210,12 +210,10 @@ name = "charms-node"
 version = "1.6.2"
 dependencies = [
  "charms-core",
- "chrono",
+ "charms-wire",
  "napi",
  "napi-build",
  "napi-derive",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -225,6 +223,25 @@ dependencies = [
  "charms-core",
  "chrono",
  "pyo3",
+ "serde_json",
+]
+
+[[package]]
+name = "charms-wasm"
+version = "1.6.2"
+dependencies = [
+ "charms-core",
+ "charms-wire",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "charms-wire"
+version = "1.6.2"
+dependencies = [
+ "charms-core",
+ "chrono",
+ "serde",
  "serde_json",
 ]
 
@@ -478,8 +495,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "wasi",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1298,9 +1317,8 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 [[package]]
 name = "turbovec"
 version = "1.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02be82b6ee47e044e77c63b40371b8b1ccc1779b98a9b5d4cfd3cb89728d370a"
 dependencies = [
+ "getrandom 0.2.17",
  "ordered-float",
  "rand",
  "rand_chacha",

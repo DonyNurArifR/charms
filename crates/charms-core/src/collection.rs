@@ -1,10 +1,11 @@
+use crate::clock::Instant;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::thread::{self, ThreadId};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::catalog::{Catalog, Entry};
 use crate::docstore::{DocRef, DocStore, DocumentRow, FieldStats, Staged};
@@ -670,7 +671,8 @@ struct Core {
     stats: Mutex<Option<Arc<Vec<FieldStats>>>>,
     /// Statistics for scoped calls, keyed by the scope, most recent last. Cleared by every write.
     scoped: Mutex<Vec<ScopedEntry>>,
-    index_path: PathBuf,
+    /// `None` for an in-memory collection, which has no index file.
+    index_path: Option<PathBuf>,
     catalog: Arc<Catalog>,
     /// Sync the document log on every commit, not only at sync boundaries.
     durable: bool,
@@ -701,13 +703,16 @@ enum AddStep {
     /// Nothing is left: the batch was committed, or rolled back, or it was empty.
     Finished,
     /// The index is synced. The log syncs through `log` next, and the batch commits after that.
-    Sync { batch: Batch, log: std::fs::File },
+    Sync {
+        batch: Batch,
+        log: Option<std::fs::File>,
+    },
 }
 
 /// A delete staged under the lock. Its log syncs with the lock released, then it commits under the lock again.
 struct DeleteStep {
     staged: Staged,
-    log: std::fs::File,
+    log: Option<std::fs::File>,
 }
 
 /// A named set of vectors plus their documents and metadata.
@@ -782,7 +787,7 @@ impl Core {
         }
 
         state.pending = batch.added.len();
-        if let Err(e) = state.timed(|s| s.store.sync(&self.index_path)) {
+        if let Err(e) = state.timed(|s| s.store.sync(self.index_path.as_deref())) {
             self.rollback_batch(state, batch, e);
             return AddStep::Finished;
         }
@@ -868,7 +873,7 @@ impl Core {
             state.store.remove(*id);
         }
         if !batch.added.is_empty()
-            && let Err(e) = state.store.sync(&self.index_path)
+            && let Err(e) = state.store.sync(self.index_path.as_deref())
         {
             poison(state, e);
         }
@@ -936,7 +941,7 @@ impl Core {
 
     /// Syncs the vector index and the document log. Both must succeed.
     fn sync_both(&self, state: &mut WriteGuard<'_>) -> Result<(), CharmsError> {
-        state.timed(|s| s.store.sync(&self.index_path))?;
+        state.timed(|s| s.store.sync(self.index_path.as_deref()))?;
         state.docs.sync()?;
         state.unsynced = 0;
         Ok(())
@@ -1020,7 +1025,7 @@ impl Core {
         for &id in ids {
             state.store.remove(id);
         }
-        if let Err(e) = state.timed(|s| s.store.sync(&self.index_path)) {
+        if let Err(e) = state.timed(|s| s.store.sync(self.index_path.as_deref())) {
             return Err(poison(state, e));
         }
         let staged = match state.timed(|s| s.docs.stage_deletes(ids)) {
@@ -1076,7 +1081,7 @@ impl Core {
     ) -> Result<(), CharmsError> {
         healthy(state)?;
         state.store.calibrate(sample)?;
-        state.timed(|s| s.store.sync(&self.index_path))?;
+        state.timed(|s| s.store.sync(self.index_path.as_deref()))?;
         state.unsynced = 0;
         Ok(())
     }
@@ -1099,7 +1104,7 @@ impl Core {
             let refusal = mismatch.refusal(
                 &self.name,
                 state.docs.log_path(),
-                &self.index_path,
+                self.index_path.as_deref().unwrap_or(Path::new("")),
                 committed,
             );
             return match refusal {
@@ -1141,7 +1146,7 @@ impl Core {
 
     /// Writes the current index file (used when a new collection is created with a dimension).
     fn persist_state(&self, state: &mut WriteGuard<'_>, _: ()) -> Result<(), CharmsError> {
-        state.timed(|s| s.store.sync(&self.index_path))?;
+        state.timed(|s| s.store.sync(self.index_path.as_deref()))?;
         state.unsynced = 0;
         Ok(())
     }
@@ -1661,7 +1666,7 @@ impl Core {
 impl Collection {
     pub(crate) fn new(
         name: &str,
-        index_path: PathBuf,
+        index_path: Option<PathBuf>,
         catalog: Arc<Catalog>,
         store: VectorStore,
         docs: DocStore,
@@ -1880,7 +1885,7 @@ impl Collection {
         // The lock is released while the log syncs, so readers run during its fsync.
         #[cfg(test)]
         self.run_window_hook();
-        let synced = self.sync_log(&log);
+        let synced = self.sync_log(log.as_ref());
         if let Err(((batch, _), e)) =
             self.with_write("add_commit", (batch, synced), Core::commit_synced)
         {
@@ -1912,7 +1917,7 @@ impl Collection {
         // The lock is released while the log syncs, as for adds.
         #[cfg(test)]
         self.run_window_hook();
-        let synced = self.sync_log(&step.log);
+        let synced = self.sync_log(step.log.as_ref());
         let (compact_due, committed) = self
             .with_write("delete_commit", (step.staged, synced), Core::commit_deletes)
             .map_err(|(_, e)| e)?;
@@ -1932,7 +1937,7 @@ impl Collection {
             .map_err(|(_, e)| e)?
     }
     /// Syncs the log through a handle taken under the lock. Test builds can inject a failure here.
-    fn sync_log(&self, log: &std::fs::File) -> Result<(), CharmsError> {
+    fn sync_log(&self, log: Option<&std::fs::File>) -> Result<(), CharmsError> {
         #[cfg(test)]
         if self
             .fail_log_sync
@@ -1942,7 +1947,11 @@ impl Collection {
                 "injected log sync failure".into(),
             ));
         }
-        log.sync_data().map_err(crate::docstore::io_err)
+        match log {
+            Some(log) => log.sync_data().map_err(crate::docstore::io_err),
+            // An in-memory log has nothing to sync.
+            None => Ok(()),
+        }
     }
 
     /// Test hook: runs in the window where the write lock is released and the log is syncing.
@@ -2510,7 +2519,7 @@ impl Drop for Collection {
             return;
         }
         if state.unsynced > 0 {
-            let store = state.store.sync(&self.core.index_path);
+            let store = state.store.sync(self.core.index_path.as_deref());
             let docs = state.docs.sync();
             if store.is_err() || docs.is_err() {
                 return;
@@ -2769,7 +2778,7 @@ mod recovery_tests {
             flushed_len = fs::metadata(dir.join("docs/sv.cdocs")).unwrap().len();
             let mut state = c.write_state().unwrap();
             state.store.add(&v(2.0), 2).unwrap();
-            state.store.sync(&c.core.index_path).unwrap();
+            state.store.sync(c.core.index_path.as_deref()).unwrap();
         }
         // As for the document test: a crash leaves the catalog at the flush, so the vector is past the
         // recorded count.
