@@ -761,8 +761,8 @@ impl PyVectorDB {
 
     // `bit_width=None` still parses, so an explicit None is accepted and means the default (4).
     #[pyo3(
-        signature = (name, dimension=None, bit_width=None),
-        text_signature = "($self, name, dimension=None, bit_width=4)"
+        signature = (name, dimension=None, bit_width=None, keep_vectors=false),
+        text_signature = "($self, name, dimension=None, bit_width=4, keep_vectors=False)"
     )]
     fn create_collection(
         &self,
@@ -770,6 +770,7 @@ impl PyVectorDB {
         name: &str,
         dimension: Option<&Bound<'_, PyAny>>,
         bit_width: Option<&Bound<'_, PyAny>>,
+        keep_vectors: bool,
     ) -> PyResult<PyCollection> {
         let dimension = match dimension {
             Some(d) if !d.is_none() => Some(py_usize(d, "dimension")?),
@@ -782,7 +783,7 @@ impl PyVectorDB {
         let db = Arc::clone(self.db()?);
         let name = name.to_string();
         let inner = guarded(py, move || {
-            db.create_collection(&name, dimension, bit_width)
+            db.create_collection_with(&name, dimension, bit_width, keep_vectors)
         })?;
         Ok(PyCollection { inner })
     }

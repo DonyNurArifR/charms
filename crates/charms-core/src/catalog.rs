@@ -35,6 +35,14 @@ pub struct Entry {
     /// catalogs without it are written and read exactly as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compaction_pending: Option<u64>,
+    /// Whether each document keeps its original float vector, for exact reranking. Omitted when false,
+    /// so catalogs for collections without it are written and read exactly as before.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep_vectors: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl Entry {

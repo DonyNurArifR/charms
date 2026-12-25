@@ -78,6 +78,7 @@ fn main() {
                 id: i,
                 text: "doc",
                 metadata: m.as_slice(),
+                vector: None,
             })
             .collect();
         let staged = docs.stage_puts(&refs).unwrap();

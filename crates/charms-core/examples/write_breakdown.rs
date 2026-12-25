@@ -58,6 +58,7 @@ fn main() {
                 id: i,
                 text: "doc",
                 metadata: m,
+                vector: None,
             })
             .collect();
         let t = Instant::now();

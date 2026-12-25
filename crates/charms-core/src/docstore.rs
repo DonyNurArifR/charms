@@ -50,6 +50,8 @@ pub struct DocRef<'a> {
     pub id: u64,
     pub text: &'a str,
     pub metadata: &'a [(String, MetaValue)],
+    /// The original vector, stored after the metadata when the collection keeps vectors. `None` otherwise.
+    pub vector: Option<&'a [f32]>,
 }
 
 /// Where a live document lives in the log.
@@ -796,6 +798,17 @@ impl DocStore {
         Ok(out)
     }
 
+    /// The original vector of a live document, when the record stored one.
+    pub fn vector_of(&self, id: u64) -> Result<Option<Vec<f32>>, CharmsError> {
+        let Some(&row) = self.by_id.get(&id) else {
+            return Ok(None);
+        };
+        let r = self.rows[row as usize];
+        let mut payload = vec![0u8; r.payload_len as usize];
+        read_exact_at(self.handle()?, &mut payload, r.payload_off)?;
+        decode_vector(&payload)
+    }
+
     fn read_row(&self, row: u32) -> Result<DocumentRow, CharmsError> {
         let r = self.rows[row as usize];
         let mut payload = vec![0u8; r.payload_len as usize];
@@ -1512,12 +1525,55 @@ fn encode_put(doc: &DocRef<'_>, fields: &[(String, FieldKind)]) -> Result<Vec<u8
             }
         }
     }
+    if let Some(vector) = doc.vector {
+        out.extend_from_slice(&(vector.len() as u32).to_le_bytes());
+        for value in vector {
+            out.extend_from_slice(&value.to_bits().to_le_bytes());
+        }
+    }
     if out.len() > MAX_PAYLOAD {
         return Err(CharmsError::InvalidArgument(format!(
             "document exceeds {MAX_PAYLOAD} bytes"
         )));
     }
     Ok(out)
+}
+
+/// Reads the original vector stored after a record's metadata. A record without one returns `None`. Records
+/// from before vectors were kept end right after the metadata, so they read as `None` too.
+fn decode_vector(payload: &[u8]) -> Result<Option<Vec<f32>>, CharmsError> {
+    let mut r = Reader {
+        buf: payload,
+        pos: 0,
+    };
+    if r.u8()? != PUT {
+        return Err(CharmsError::RecoveryError(
+            "expected a document record".into(),
+        ));
+    }
+    r.u64()?;
+    let text_len = r.u32()? as usize;
+    r.bytes(text_len)?;
+    let n = r.u32()? as usize;
+    for _ in 0..n {
+        let name_len = r.u8()? as usize;
+        r.bytes(name_len)?;
+        read_value(&mut r)?;
+    }
+    if r.pos == payload.len() {
+        return Ok(None);
+    }
+    let count = r.u32()? as usize;
+    let mut vector = Vec::with_capacity(count);
+    for _ in 0..count {
+        vector.push(f32::from_bits(r.u32()?));
+    }
+    if r.pos != payload.len() {
+        return Err(CharmsError::RecoveryError(
+            "document record has bytes after its vector".into(),
+        ));
+    }
+    Ok(Some(vector))
 }
 
 /// Reads one metadata value. Shared by the full decoder and the replay decoder.
@@ -1832,6 +1888,7 @@ mod tests {
                 id: *id,
                 text,
                 metadata: meta.as_slice(),
+                vector: None,
             })
             .collect();
         let staged = store.stage_puts(&refs).unwrap();
@@ -2067,6 +2124,7 @@ mod tests {
                 id: 7,
                 text: "old",
                 metadata: &first,
+                vector: None,
             }])
             .unwrap();
         store.commit(staged);
@@ -2077,6 +2135,7 @@ mod tests {
                 id: 7,
                 text: "new",
                 metadata: &second,
+                vector: None,
             }])
             .unwrap();
         store.commit(staged);
@@ -2088,6 +2147,7 @@ mod tests {
                     id: i,
                     text: "filler",
                     metadata: &filler,
+                    vector: None,
                 }])
                 .unwrap();
             store.commit(staged);
@@ -2123,6 +2183,7 @@ mod tests {
                     id: *i,
                     text: t.as_str(),
                     metadata: m.as_slice(),
+                    vector: None,
                 })
                 .collect();
             let staged = store.stage_puts(&refs).unwrap();

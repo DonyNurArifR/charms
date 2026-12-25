@@ -5,6 +5,11 @@ project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the
 
 ## Unreleased
 
+## 1.6.0
+
+### Added
+- `create_collection(..., keep_vectors=True)` in Python and Rust, and `createCollectionKeepingVectors` in the Kotlin and Swift packages. A collection that keeps vectors stores each original float vector in the document log, and a search reranks its candidates by exact inner product. Scores are exact. Default is off, so existing collections and their memory use are unchanged. See `docs/API.md`, "Keeping vectors".
+
 ## 1.5.2
 
 ### Changed

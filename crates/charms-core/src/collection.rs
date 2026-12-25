@@ -24,6 +24,10 @@ const SCOPE_CACHE_ENTRIES: usize = 16;
 /// Scores and ids of search results, best first.
 type ScoredIds = (Vec<f32>, Vec<u64>);
 
+/// How many candidates a collection that keeps vectors takes from the quantized index, per result it returns.
+/// The exact rerank of those candidates reaches recall 1.00 at 4 bits on the test data (docs/API.md).
+pub const RERANK_FACTOR: usize = 5;
+
 /// The most results a filtered search asks the unmasked index for. Beyond it, a large top-k costs more than the
 /// masked search, which is why very selective filters skip the over-fetch.
 const FILTER_OVERFETCH_MAX: usize = 2048;
@@ -670,6 +674,8 @@ struct Core {
     catalog: Arc<Catalog>,
     /// Sync the document log on every commit, not only at sync boundaries.
     durable: bool,
+    /// Documents keep their original vectors, and searches rerank the quantized candidates exactly.
+    keep_vectors: bool,
     /// Counters for `write_stats`, and the lock trace.
     counters: WriteCounters,
     /// Test hook at each compaction transition: an observer, and one point that fails.
@@ -827,6 +833,7 @@ impl Core {
                 id: r.id,
                 text: r.text.as_str(),
                 metadata: values.as_slice(),
+                vector: self.keep_vectors.then_some(r.vector.as_slice()),
             })
             .collect();
         #[cfg(test)]
@@ -1448,13 +1455,20 @@ impl Core {
         }
         validate_vector(query, state.store.dim())?;
 
+        // With kept vectors, the index supplies a larger pool, and the exact rerank keeps the best `top_k` of it.
+        let keep = self.keep_vectors;
+        let pool = if keep {
+            top_k.saturating_mul(RERANK_FACTOR)
+        } else {
+            top_k
+        };
         let (scores, ids, matched) = match filter {
             None => {
                 let matched = state.docs.live_count();
                 if state.store.is_empty() {
                     return Ok((Vec::new(), 0));
                 }
-                let (scores, ids) = self.unfiltered_candidates(state, query, top_k)?;
+                let (scores, ids) = self.unfiltered_candidates(state, query, pool)?;
                 (scores, ids, matched)
             }
             Some(filter) => {
@@ -1473,7 +1487,7 @@ impl Core {
                 if matched == 0 {
                     return Ok((Vec::new(), 0));
                 }
-                match self.filtered_by_overfetch(state, query, top_k, matched, &rows)? {
+                match self.filtered_by_overfetch(state, query, pool, matched, &rows)? {
                     Some((scores, ids)) => (scores, ids, matched),
                     None => {
                         let live: Vec<u64> = rows
@@ -1481,7 +1495,7 @@ impl Core {
                             .map(|&row| state.docs.id_at(row))
                             .filter(|id| state.store.contains(*id))
                             .collect();
-                        let k = top_k.min(live.len());
+                        let k = pool.min(live.len());
                         let (scores, ids) = state.store.search(query, k, Some(&live))?;
                         (scores, ids, matched)
                     }
@@ -1508,9 +1522,37 @@ impl Core {
                     metadata: doc.metadata,
                 })
             })
-            .take(top_k)
+            .take(pool)
             .collect();
+        let hits = if keep {
+            self.rerank_exact(state, query, hits, top_k)?
+        } else {
+            hits
+        };
         Ok((hits, matched))
+    }
+
+    /// Reranks candidates by the exact inner product with their stored original vectors, and keeps the best
+    /// `top_k`. The scores of a collection that keeps vectors are these exact inner products, not the quantized ones.
+    fn rerank_exact(
+        &self,
+        state: &State,
+        query: &[f32],
+        mut hits: Vec<Hit>,
+        top_k: usize,
+    ) -> Result<Vec<Hit>, CharmsError> {
+        for hit in &mut hits {
+            let vector = state.docs.vector_of(hit.id)?.ok_or_else(|| {
+                CharmsError::RecoveryError(format!(
+                    "document {} has no stored vector in a collection that keeps vectors",
+                    hit.id
+                ))
+            })?;
+            hit.score = query.iter().zip(&vector).map(|(a, b)| a * b).sum();
+        }
+        hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.id.cmp(&b.id)));
+        hits.truncate(top_k);
+        Ok(hits)
     }
 
     /// Discovery: every field with its type, the documents that carry it, and its values with
@@ -1624,6 +1666,7 @@ impl Collection {
         store: VectorStore,
         docs: DocStore,
         durable: bool,
+        keep_vectors: bool,
     ) -> Self {
         let docs_len = docs.log_len();
         Self {
@@ -1634,6 +1677,7 @@ impl Collection {
                 index_path,
                 catalog,
                 durable,
+                keep_vectors,
                 counters: WriteCounters::default(),
                 #[cfg(test)]
                 compaction_hook: Mutex::new(None),
@@ -2694,6 +2738,7 @@ mod recovery_tests {
                     id: 2,
                     text: "orphan",
                     metadata: &[],
+                    vector: None,
                 }])
                 .unwrap();
             state.docs.commit(staged);

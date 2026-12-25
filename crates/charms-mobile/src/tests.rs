@@ -481,3 +481,27 @@ fn read_quarantine_of_a_missing_folder_is_an_error() {
     let missing = temp("no-quarantine");
     assert!(read_quarantine(missing).is_err());
 }
+
+#[test]
+fn a_collection_that_keeps_vectors_scores_exactly() {
+    let path = temp("keep");
+    let db = open_database(path.clone(), false).unwrap();
+    let c = db
+        .create_collection_keeping_vectors("docs".into(), Some(3), 4, true)
+        .unwrap();
+    let query = vec![0.6, 0.8, 0.0];
+    c.add(1, vec![0.6, 0.8, 0.0], "match".into(), vec![])
+        .unwrap();
+    c.add(2, vec![0.0, 1.0, 0.0], "other".into(), vec![])
+        .unwrap();
+    let hits = c.search(query.clone(), 2, None).unwrap();
+    assert_eq!(hits[0].id, 1);
+    // The score is the exact inner product, which is 0.6 * 0.6 + 0.8 * 0.8 = 1.0 for the stored vector.
+    assert!(
+        (hits[0].score - 1.0).abs() < 1e-5,
+        "score was {}",
+        hits[0].score
+    );
+    db.close_database().unwrap();
+    std::fs::remove_dir_all(path).ok();
+}

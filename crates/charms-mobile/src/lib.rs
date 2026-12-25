@@ -481,10 +481,22 @@ impl Database {
         dimension: Option<u64>,
         bit_width: u64,
     ) -> Result<Arc<Collection>, CharmsError> {
+        self.create_collection_keeping_vectors(name, dimension, bit_width, false)
+    }
+
+    /// Like `create_collection`. With `keep_vectors`, searches rerank candidates by exact inner product, at
+    /// about 8 times the memory of the quantized index.
+    pub fn create_collection_keeping_vectors(
+        &self,
+        name: String,
+        dimension: Option<u64>,
+        bit_width: u64,
+        keep_vectors: bool,
+    ) -> Result<Arc<Collection>, CharmsError> {
         let db = self.db()?;
         let dim = dimension.map(|d| d as usize);
         let bits = bit_width as usize;
-        let c = guarded(|| db.create_collection(&name, dim, bits))?;
+        let c = guarded(|| db.create_collection_with(&name, dim, bits, keep_vectors))?;
         Ok(Arc::new(Collection { inner: c }))
     }
 

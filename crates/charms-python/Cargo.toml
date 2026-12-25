@@ -1,6 +1,6 @@
 [package]
 name = "charms-python"
-version = "1.5.2"
+version = "1.6.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -10,7 +10,7 @@ name = "_charms"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-charms-core = { version = "1.5.2", path = "../charms-core" }
+charms-core = { version = "1.6.0", path = "../charms-core" }
 chrono = "0.4"
 serde_json = "1"
 pyo3 = { version = "0.30", features = ["abi3-py310"] }
