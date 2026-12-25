@@ -15,7 +15,7 @@ with VectorDB("./data") as db:                       # flushes and releases the 
 | Method | Notes |
 |---|---|
 | `VectorDB(path=None, durable=False)` | Opens or creates a database directory. With no `path`, the database lives in `./charms` in the current directory, created if missing. An explicit `path` is used exactly as given, and created if missing. Raises `DatabaseLockedError` if already open. `durable=True` syncs the index and the document log on every add. Power-safe per add, at about 7 ms per row. Use `add_many` batches instead when you can. |
-| `create_collection(name, dimension=None, bit_width=4)` | `dimension=None` is inferred from the first `add`. `bit_width` is 2, 3 or 4. |
+| `create_collection(name, dimension=None, bit_width=4, keep_vectors=False)` | `dimension=None` is inferred from the first `add`. `bit_width` is 2, 3 or 4. `keep_vectors=True` stores each original vector and makes search rerank exactly. See "Keeping vectors" below. |
 | `get_collection(name)` / `list_collections()` | |
 | `drop_collection(name)` | Deletes documents and the vector file. |
 | `rebuild(name)` | Checks one open collection: the log and the index must agree, with no interrupted tail. A mismatch raises `RecoveryError`, and nothing is removed. Queued behind writes already in flight, including an add still syncing its log. |
@@ -63,6 +63,25 @@ changing meaning. `filter=` and keyword conditions together raise `InvalidFilter
 Operators: `==`, `!=`, `>`, `>=`, `<`, `<=`, `.isin(...)`, `&`, `|`, `~`. See [FILTERING.md](FILTERING.md)
 for NULL and type rules.
 
+### Keeping vectors (exact reranking)
+
+`create_collection(name, dimension, bit_width, keep_vectors=True)` stores each document's original float32 vector in
+the document log. A search then takes `5 × top_k` candidates from the quantized index, scores them by exact inner
+product with the stored vectors, and returns the best `top_k`. Scores are the exact inner products. The default is
+`keep_vectors=False`, which stores only the quantized index and returns quantized scores.
+
+Measured on this machine, 100,000 vectors of dimension 384, 4 bits:
+
+| | Plain | `keep_vectors=True` |
+|---|---|---|
+| Search, p50 per query, top 10 | 0.19 ms | 0.27 ms |
+| Document log | 3.4 MB | 157 MB |
+
+The extra log is the float32 vectors, 4 bytes per dimension (about 8 times the 4-bit index). Recall@10 against exact
+search is 1.00 on 3,000 random vectors of dimension 384 (the synthetic set in `tests/keep_vectors.rs`). The candidates
+still come from the quantized index, so on other data a true neighbour outside the 5× pool can be missed. Measure on
+your own vectors. The option applies to the whole collection, and it is fixed at creation.
+
 ### Calibration and bit width
 
 `bit_width=4` (default) gives the best recall at the largest memory cost; 2 is the smallest. The index
@@ -80,7 +99,7 @@ Measured recall@10 against exact search (1,500 vectors, dimension 64, 40 queries
 
 Low bit widths can be made accurate without changing the index. Ask for `5 × top_k` candidates, keep the original
 vectors in your own code, and rescore those candidates with the exact inner product. Charms stores only the
-quantized vectors, so this rerank belongs to the caller. The figures are from one synthetic set and are not a
+quantized vectors, so this rerank belongs to the caller. A collection created with `keep_vectors=True` does this inside the core, see below. The figures are from one synthetic set and are not a
 guarantee for your data. Measure on a sample of your own vectors before you choose a bit width.
 
 ## Metadata values

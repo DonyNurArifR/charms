@@ -107,6 +107,7 @@ impl VectorDB {
                 plan.store,
                 docs,
                 durable,
+                plan.keep_vectors,
             ));
             collection.set_self_ref();
             let report = collection.reconcile_on_open()?;
@@ -142,6 +143,19 @@ impl VectorDB {
         dimension: Option<usize>,
         bit_width: usize,
     ) -> Result<Arc<Collection>, CharmsError> {
+        self.create_collection_with(name, dimension, bit_width, false)
+    }
+
+    /// Like `create_collection`. With `keep_vectors`, every document also stores its original float vector, and a
+    /// search reranks its candidates by exact inner product. This costs about 8 times the memory of the quantized
+    /// index (4 bytes per dimension against `bit_width / 8` bytes), plus the document log.
+    pub fn create_collection_with(
+        &self,
+        name: &str,
+        dimension: Option<usize>,
+        bit_width: usize,
+        keep_vectors: bool,
+    ) -> Result<Arc<Collection>, CharmsError> {
         validate_collection_name(name)?;
         if let Some(dim) = dimension {
             validate_dimension(dim)?;
@@ -168,6 +182,7 @@ impl VectorDB {
             dimension,
             bit_width,
             fields: Vec::new(),
+            keep_vectors,
         })?;
         // A log left behind by an interrupted create would block this one. The catalog did not
         // list the collection, so the file holds nothing that was acknowledged.
@@ -196,6 +211,7 @@ impl VectorDB {
             store,
             docs,
             self.durable,
+            keep_vectors,
         ));
         collection.set_self_ref();
         // A new index file is written only when the dimension is known. A lazy index has no
@@ -345,6 +361,7 @@ struct Planned {
     docs_missing: bool,
     store: VectorStore,
     index_path: PathBuf,
+    keep_vectors: bool,
 }
 
 /// Checks one collection without writing anything. Refusals are returned here, before any file changes.
@@ -403,6 +420,7 @@ fn plan_collection(root: &Path, catalog: &Catalog, name: &str) -> Result<Planned
         return Err(CharmsError::RecoveryError(refusal));
     }
     Ok(Planned {
+        keep_vectors: entry.keep_vectors,
         name: name.to_string(),
         schema,
         settled,

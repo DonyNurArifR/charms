@@ -177,4 +177,15 @@ final class DatabaseTests: XCTestCase {
     func testReadQuarantineOfMissingFolderThrows() {
         XCTAssertThrowsError(try readQuarantine(dir: dir.path))
     }
+
+    func testKeptVectorsScoreExactly() throws {
+        let db = try openDatabase(path: dir.path, durable: false)
+        let c = try db.createCollectionKeepingVectors(name: "docs", dimension: 3, bitWidth: 4, keepVectors: true)
+        try c.add(id: 1, vector: [0.6, 0.8, 0], text: "match", metadata: [])
+        try c.add(id: 2, vector: [0, 1, 0], text: "other", metadata: [])
+        let hits = try c.search(vector: [0.6, 0.8, 0], topK: 2, filter: nil)
+        XCTAssertEqual(hits.first?.id, 1)
+        XCTAssertLessThan(abs((hits.first?.score ?? 0) - 1), 1e-5)
+        try db.closeDatabase()
+    }
 }

@@ -9,7 +9,7 @@
 <root>/vectors/<name>.cvec   vector index (TurboVec) for each collection
 ```
 
-The document log is the source of truth for documents. TurboVec holds the vectors. The log holds no vectors, so
+The document log is the source of truth for documents. TurboVec holds the vectors. The log holds no vectors unless the collection keeps them (see the PUT record below), so
 **a lost index file cannot be rebuilt by Charms**. Its vectors must be re-added from your source data.
 
 Indexes (per metadata field) live in memory. They are rebuilt from the log on open.
@@ -31,7 +31,7 @@ checks this path.
 
 Each record is a frame: `length (u32 LE)`, `crc32 (u32 LE)`, then the payload. The CRC is IEEE CRC-32, the zlib one.
 
-- **PUT**: id, text, and the metadata fields the document carries. Missing fields are not stored (they are NULL).
+- **PUT**: id, text, and the metadata fields the document carries. Missing fields are not stored (they are NULL). In a collection created with `keep_vectors`, the record ends with the original vector: a u32 count, then that many float32 values. Records without it end after the metadata, so both forms read correctly.
 - **DEL**: a tombstone for an id. A later PUT of the same id is a new document.
 
 On open, the log is replayed from the start:

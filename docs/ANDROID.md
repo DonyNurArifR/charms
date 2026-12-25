@@ -19,7 +19,7 @@ then add it and its one dependency to `app/build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation(files("libs/charms-android-1.5.2.aar"))
+    implementation(files("libs/charms-android-1.6.0.aar"))
     // Charms calls its native library through JNA. A .aar does not bring its dependencies,
     // so add JNA yourself, as an .aar:
     implementation("net.java.dev.jna:jna:5.16.0@aar")
@@ -60,7 +60,7 @@ Calls are synchronous. Call them off the main thread (for example in a coroutine
 ### What is exposed
 
 - `openDatabase(path, durable)`, `repairCollection(path, name)`, `readQuarantine(dir)`
-- `Database`: `createCollection`, `getCollection`, `listCollections`, `dropCollection`, `rebuild`,
+- `Database`: `createCollection`, `createCollectionKeepingVectors` (exact reranking, see API.md), `getCollection`, `listCollections`, `dropCollection`, `rebuild`,
   `recoveryReport`, `flush`, `closeDatabase`, `path`
 - `Collection`: `add`, `addMany`, `get`, `getMany`, `delete`, `deleteMany`, `count`, `stats`,
   `calibrate`, `search`, and the agent tools `describe`, `findValues`, `retrieve`, `toolSpec`,

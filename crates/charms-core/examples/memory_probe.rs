@@ -106,6 +106,7 @@ fn main() {
                     id: i,
                     text: "doc",
                     metadata: m,
+                    vector: None,
                 })
                 .collect();
             let staged = docs.stage_puts(&refs).unwrap();

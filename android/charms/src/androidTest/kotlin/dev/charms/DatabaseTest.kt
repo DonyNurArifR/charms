@@ -143,4 +143,16 @@ class DatabaseTest {
         db.flush()
         db.closeDatabase()
     }
+
+    @Test
+    fun keptVectorsScoreExactly() {
+        val db = openDatabase(dir.path, false)
+        val c = db.createCollectionKeepingVectors("docs", 3uL, 4uL, true)
+        c.add(1uL, listOf(0.6f, 0.8f, 0f), "match", emptyList())
+        c.add(2uL, listOf(0f, 1f, 0f), "other", emptyList())
+        val hits = c.search(listOf(0.6f, 0.8f, 0f), 2uL, null)
+        assertEquals(1uL, hits[0].id)
+        assertTrue(kotlin.math.abs(hits[0].score - 1f) < 1e-5f)
+        db.closeDatabase()
+    }
 }
