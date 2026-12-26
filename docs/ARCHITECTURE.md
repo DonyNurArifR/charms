@@ -272,7 +272,7 @@ measurement. They are listed here so they are not rediscovered later.
 
 - A field name joins the schema the first time a record uses it, with the type of that first value. A later record may
   use any subset of the fields. Missing fields are NULL.
-- A value whose type does not match the field's type raises `InvalidMetadataError`. Integers widen to floats. Mixed numeric
+- A value whose type does not match the field's type raises `InvalidMetadataError`. Integers widen to floats up to 2^53 in magnitude; larger integers are refused, since a float would round them. Mixed numeric
   comparisons in filters are allowed, and evaluated by value.
 - Field and collection names: lowercase letters, digits and `_`, starting with a letter, at most 64 characters.
 - A field keeps its type for the life of the collection.

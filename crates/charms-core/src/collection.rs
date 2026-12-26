@@ -2624,9 +2624,18 @@ fn resolve_metadata(
 /// Fields a document introduces, and its metadata as stored.
 type Resolved = (Vec<(String, FieldKind)>, Vec<(String, MetaValue)>);
 
-/// Coerces a value to a field's kind. Integers widen to floats. Nothing else converts.
+/// Coerces a value to a field's kind. Integers widen to floats, up to 2^53 in magnitude: every integer in that
+/// range is exact as an f64, and a larger one would be rounded silently, so it is refused. Nothing else converts.
 fn coerce(name: &str, kind: FieldKind, value: MetaValue) -> Result<MetaValue, CharmsError> {
+    const EXACT_AS_F64: i64 = 1 << 53;
     match (kind, value) {
+        (FieldKind::Float, MetaValue::Integer(i))
+            if !(-EXACT_AS_F64..=EXACT_AS_F64).contains(&i) =>
+        {
+            Err(CharmsError::InvalidMetadata(format!(
+                "field {name:?} is float; integer {i} is beyond 2^53 and cannot be stored exactly as a float"
+            )))
+        }
         (FieldKind::Float, MetaValue::Integer(i)) => Ok(MetaValue::Float(i as f64)),
         (kind, value) if FieldKind::of(&value) == kind => Ok(value),
         (kind, value) => Err(CharmsError::InvalidMetadata(format!(

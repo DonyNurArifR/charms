@@ -108,7 +108,7 @@ guarantee for your data. Measure on a sample of your own vectors before you choo
 |---|---|---|
 | `str` | text | |
 | `int` | integer | Must fit in 64 bits. |
-| `float` | float | Must be finite. An `int` value on a float field is widened. |
+| `float` | float | Must be finite. An `int` value on a float field is widened, but only up to 2^53 in magnitude; a larger integer raises `InvalidMetadataError`, since it could not be stored exactly. |
 | `bool` | boolean | Ordering comparisons are rejected. |
 | `datetime` | timestamp (UTC) | Must be timezone-aware. Naive datetimes raise `InvalidMetadataError`. Returned as aware UTC. |
 

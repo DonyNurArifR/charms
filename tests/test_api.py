@@ -644,3 +644,14 @@ def test_retrieve_reports_the_applied_filter_in_words(db):
     assert r["applied"].startswith("(") and "category = \"tools\"" in r["applied"]
     assert "tenant in [\"acme\"]" in r["applied"]
     assert c.retrieve([1.0] * 8, 5, None, scope=None)["applied"] == "no filter (all documents in scope)"
+
+
+def test_integer_past_2_53_on_a_float_field_is_refused(db):
+    # The first document makes the field a float. Integers past 2^53 cannot be stored exactly as a float.
+    collection = db.create_collection("floats", dimension=3)
+    collection.add(id=1, vector=[1.0, 0.0, 0.0], text="a", metadata={"n": 0.5})
+    with pytest.raises(charms.InvalidMetadataError):
+        collection.add(id=2, vector=[1.0, 0.0, 0.0], text="b", metadata={"n": 2**53 + 1})
+    assert collection.count() == 1
+    collection.add(id=3, vector=[1.0, 0.0, 0.0], text="c", metadata={"n": 2**53})
+    assert collection.count() == 2
