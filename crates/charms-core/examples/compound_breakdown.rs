@@ -79,6 +79,7 @@ fn main() {
                 text: "doc",
                 metadata: m.as_slice(),
                 vector: None,
+                quantized: false,
             })
             .collect();
         let staged = docs.stage_puts(&refs).unwrap();

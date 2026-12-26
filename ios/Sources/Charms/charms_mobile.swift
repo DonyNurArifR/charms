@@ -1066,6 +1066,12 @@ public protocol DatabaseProtocol: AnyObject, Sendable {
      */
     func createCollectionKeepingVectors(name: String, dimension: UInt64?, bitWidth: UInt64, keepVectors: Bool) throws  -> Collection
     
+    /**
+     * Like `create_collection_keeping_vectors`, and chooses how kept vectors are stored: `"float32"` (the default,
+     * exact reranking) or `"quantized8"` (8-bit codes, about a quarter of the size, needs `keep_vectors`).
+     */
+    func createCollectionWithStorage(name: String, dimension: UInt64?, bitWidth: UInt64, keepVectors: Bool, vectorStorage: String?) throws  -> Collection
+    
     func dropCollection(name: String) throws 
     
     /**
@@ -1193,6 +1199,24 @@ open func createCollectionKeepingVectors(name: String, dimension: UInt64?, bitWi
         FfiConverterOptionUInt64.lower(dimension),
         FfiConverterUInt64.lower(bitWidth),
         FfiConverterBool.lower(keepVectors),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Like `create_collection_keeping_vectors`, and chooses how kept vectors are stored: `"float32"` (the default,
+     * exact reranking) or `"quantized8"` (8-bit codes, about a quarter of the size, needs `keep_vectors`).
+     */
+open func createCollectionWithStorage(name: String, dimension: UInt64?, bitWidth: UInt64, keepVectors: Bool, vectorStorage: String?)throws  -> Collection  {
+    return try  FfiConverterTypeCollection_lift(try rustCallWithError(FfiConverterTypeCharmsError_lift) {
+        uniffiCallStatus in
+    uniffi_charms_mobile_fn_method_database_create_collection_with_storage(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterOptionUInt64.lower(dimension),
+        FfiConverterUInt64.lower(bitWidth),
+        FfiConverterBool.lower(keepVectors),
+        FfiConverterOptionString.lower(vectorStorage),uniffiCallStatus
     )
 })
 }
@@ -2778,6 +2802,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_charms_mobile_checksum_method_database_create_collection_keeping_vectors() != 63183) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_charms_mobile_checksum_method_database_create_collection_with_storage() != 36685) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_charms_mobile_checksum_method_database_drop_collection() != 36462) {

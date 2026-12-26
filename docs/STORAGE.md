@@ -31,7 +31,7 @@ checks this path.
 
 Each record is a frame: `length (u32 LE)`, `crc32 (u32 LE)`, then the payload. The CRC is IEEE CRC-32, the zlib one.
 
-- **PUT**: id, text, and the metadata fields the document carries. Missing fields are not stored (they are NULL). In a collection created with `keep_vectors`, the record ends with the original vector: a u32 count, then that many float32 values. Records without it end after the metadata, so both forms read correctly.
+- **PUT**: id, text, and the metadata fields the document carries. Missing fields are not stored (they are NULL). In a collection created with `keep_vectors`, the record ends with the original vector. For `float32` storage it is a u32 count, then that many float32 values. For `quantized8` storage the count word has its top bit set, and it is followed by the minimum and the step as float32, then one byte per dimension. Records without a vector end after the metadata. All three forms read correctly, and a collection's storage is fixed in its catalog entry.
 - **DEL**: a tombstone for an id. A later PUT of the same id is a new document.
 
 On open, the log is replayed from the start:

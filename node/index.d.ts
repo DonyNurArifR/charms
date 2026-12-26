@@ -18,6 +18,8 @@ export interface CollectionOptions {
   bitWidth?: BitWidth;
   /** Store each original vector so searches rerank exactly. About 8 times the index's memory. Default false. */
   keepVectors?: boolean;
+  /** How kept vectors are stored: `"float32"` (default, exact reranking) or `"quantized8"` (8-bit, about a quarter of the size; needs `keepVectors`). */
+  vectorStorage?: "float32" | "quantized8";
 }
 
 export interface Record {

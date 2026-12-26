@@ -499,10 +499,32 @@ impl Database {
         bit_width: u64,
         keep_vectors: bool,
     ) -> Result<Arc<Collection>, CharmsError> {
+        self.create_collection_with_storage(name, dimension, bit_width, keep_vectors, None)
+    }
+
+    /// Like `create_collection_keeping_vectors`, and chooses how kept vectors are stored: `"float32"` (the default,
+    /// exact reranking) or `"quantized8"` (8-bit codes, about a quarter of the size, needs `keep_vectors`).
+    pub fn create_collection_with_storage(
+        &self,
+        name: String,
+        dimension: Option<u64>,
+        bit_width: u64,
+        keep_vectors: bool,
+        vector_storage: Option<String>,
+    ) -> Result<Arc<Collection>, CharmsError> {
+        let storage = match vector_storage.as_deref() {
+            None => core::VectorStorage::Float32,
+            Some(name) => core::VectorStorage::parse(name).ok_or_else(|| {
+                CharmsError::InvalidConfig(format!(
+                    "vector_storage must be \"float32\" or \"quantized8\", got {name:?}"
+                ))
+            })?,
+        };
         let db = self.db()?;
         let dim = dimension.map(|d| d as usize);
         let bits = bit_width as usize;
-        let c = guarded(|| db.create_collection_with(&name, dim, bits, keep_vectors))?;
+        let c =
+            guarded(|| db.create_collection_with_storage(&name, dim, bits, keep_vectors, storage))?;
         Ok(Arc::new(Collection { inner: c }))
     }
 

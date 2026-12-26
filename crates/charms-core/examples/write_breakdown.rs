@@ -59,6 +59,7 @@ fn main() {
                 text: "doc",
                 metadata: m,
                 vector: None,
+                quantized: false,
             })
             .collect();
         let t = Instant::now();

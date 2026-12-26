@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use crate::catalog::{Catalog, Entry};
-use crate::collection::{Collection, RecoveryReport};
+use crate::collection::{Collection, RecoveryReport, VectorStorage};
 use crate::docstore::{DocStore, io_err, sync_parent};
 use crate::error::CharmsError;
 use crate::names::validate_collection_name;
@@ -126,7 +126,7 @@ impl VectorDB {
                 plan.store,
                 docs,
                 durable,
-                plan.keep_vectors,
+                keep_mode(plan.keep_vectors, plan.vector_storage),
             ));
             collection.set_self_ref();
             let report = collection.reconcile_on_open()?;
@@ -176,6 +176,30 @@ impl VectorDB {
         bit_width: usize,
         keep_vectors: bool,
     ) -> Result<Arc<Collection>, CharmsError> {
+        self.create_collection_with_storage(
+            name,
+            dimension,
+            bit_width,
+            keep_vectors,
+            VectorStorage::Float32,
+        )
+    }
+
+    /// Like `create_collection_with`, and also chooses how kept vectors are stored. `Quantized8` stores 8-bit codes,
+    /// about a quarter of the float32 size, and needs `keep_vectors`: without it there are no vectors to store.
+    pub fn create_collection_with_storage(
+        &self,
+        name: &str,
+        dimension: Option<usize>,
+        bit_width: usize,
+        keep_vectors: bool,
+        vector_storage: VectorStorage,
+    ) -> Result<Arc<Collection>, CharmsError> {
+        if vector_storage == VectorStorage::Quantized8 && !keep_vectors {
+            return Err(CharmsError::InvalidConfig(
+                "8-bit vector storage needs keep_vectors: there are no vectors to store".into(),
+            ));
+        }
         validate_collection_name(name)?;
         if let Some(dim) = dimension {
             validate_dimension(dim)?;
@@ -203,6 +227,7 @@ impl VectorDB {
             bit_width,
             fields: Vec::new(),
             keep_vectors,
+            vector_storage,
         })?;
         let (docs, index_file) = if self.memory {
             (DocStore::memory(Vec::new()), None)
@@ -236,7 +261,7 @@ impl VectorDB {
             store,
             docs,
             self.durable,
-            keep_vectors,
+            keep_mode(keep_vectors, vector_storage),
         ));
         collection.set_self_ref();
         // A new index file is written only when the dimension is known. A lazy index has no
@@ -390,6 +415,12 @@ struct Planned {
     store: VectorStore,
     index_path: PathBuf,
     keep_vectors: bool,
+    vector_storage: VectorStorage,
+}
+
+/// The collection's vector mode: `None` when vectors are not kept.
+fn keep_mode(keep_vectors: bool, storage: VectorStorage) -> Option<VectorStorage> {
+    keep_vectors.then_some(storage)
 }
 
 /// Checks one collection without writing anything. Refusals are returned here, before any file changes.
@@ -458,6 +489,7 @@ fn plan_collection(root: &Path, catalog: &Catalog, name: &str) -> Result<Planned
     }
     Ok(Planned {
         keep_vectors: entry.keep_vectors,
+        vector_storage: entry.vector_storage,
         name: name.to_string(),
         schema,
         settled,

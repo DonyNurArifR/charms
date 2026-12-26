@@ -45,7 +45,7 @@ export declare class Database {
   get path(): NapiResult<string>
   /** The repairs made when this database was opened, as JSON. */
   recoveryReport(): NapiResult<string>
-  createCollection(name: string, dimension: number | undefined | null, bitWidth: number, keepVectors: boolean): NapiResult<Collection>
+  createCollection(name: string, dimension: number | undefined | null, bitWidth: number, keepVectors: boolean, vectorStorage?: string | undefined | null): NapiResult<Collection>
   getCollection(name: string): NapiResult<Collection>
   listCollections(): NapiResult<Array<string>>
   dropCollection(name: string): NapiResult<undefined>

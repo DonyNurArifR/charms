@@ -224,7 +224,7 @@ Known limits, which are not closed by the current change:
 - A crash between a delete's index sync and its tombstone now refuses to open until repair. Before the change it finished
   the delete on reopen.
 - The quarantine keeps the quantized index, not the original floats. For a collection created with `keep_vectors`, each
-  removed document's original vector is also in the quarantine, so the document can be added back exactly. For other
+  removed document's original vector is also in the quarantine, so the document can be added back exactly. In a `quantized8` collection the quarantine holds the 8-bit value that was stored, so the document comes back at that precision. For other
   collections, a repaired vector can only be restored by adding it again from source data.
 
 The rules for what each crash state leaves behind are in STORAGE.md, "What a failure leaves behind" and "Reconciliation

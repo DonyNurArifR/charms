@@ -70,13 +70,23 @@ impl Database {
         dimension: Option<u32>,
         bit_width: u32,
         keep_vectors: bool,
+        vector_storage: Option<String>,
     ) -> Result<Collection, JsError> {
         let db = self.db()?;
-        let c = core_result(db.create_collection_with(
+        let storage = match vector_storage.as_deref() {
+            None => core::VectorStorage::Float32,
+            Some(name) => core::VectorStorage::parse(name).ok_or_else(|| {
+                throw(WireError::from(core::CharmsError::InvalidConfig(format!(
+                    "vectorStorage must be \"float32\" or \"quantized8\", got {name:?}"
+                ))))
+            })?,
+        };
+        let c = core_result(db.create_collection_with_storage(
             &name,
             dimension.map(|d| d as usize),
             bit_width as usize,
             keep_vectors,
+            storage,
         ))?;
         Ok(Collection { inner: c })
     }

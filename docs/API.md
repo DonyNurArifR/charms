@@ -15,7 +15,7 @@ with VectorDB("./data") as db:                       # flushes and releases the 
 | Method | Notes |
 |---|---|
 | `VectorDB(path=None, durable=False)` | Opens or creates a database directory. With no `path`, the database lives in `./charms` in the current directory, created if missing. An explicit `path` is used exactly as given, and created if missing. Raises `DatabaseLockedError` if already open. `durable=True` syncs the index and the document log on every add. Power-safe per add, at about 7 ms per row. Use `add_many` batches instead when you can. |
-| `create_collection(name, dimension=None, bit_width=4, keep_vectors=False)` | `dimension=None` is inferred from the first `add`. `bit_width` is 2, 3 or 4. `keep_vectors=True` stores each original vector and makes search rerank exactly. See "Keeping vectors" below. |
+| `create_collection(name, dimension=None, bit_width=4, keep_vectors=False, vector_storage="float32")` | `dimension=None` is inferred from the first `add`. `bit_width` is 2, 3 or 4. `keep_vectors=True` stores each original vector and makes search rerank exactly. `vector_storage="quantized8"` stores kept vectors as 8-bit codes instead (needs `keep_vectors=True`). See "Keeping vectors" below. |
 | `get_collection(name)` / `list_collections()` | |
 | `drop_collection(name)` | Deletes documents and the vector file. |
 | `rebuild(name)` | Checks one open collection: the log and the index must agree, with no interrupted tail. A mismatch raises `RecoveryError`, and nothing is removed. Queued behind writes already in flight, including an add still syncing its log. |
@@ -81,6 +81,14 @@ The extra log is the float32 vectors, 4 bytes per dimension (about 8 times the 4
 search is 1.00 on 3,000 random vectors of dimension 384 (the synthetic set in `tests/keep_vectors.rs`). The candidates
 still come from the quantized index, so on other data a true neighbour outside the 5× pool can be missed. Measure on
 your own vectors. The option applies to the whole collection, and it is fixed at creation.
+
+### 8-bit kept vectors (`vector_storage="quantized8"`)
+
+`create_collection(name, dimension, bit_width, keep_vectors=True, vector_storage="quantized8")` stores each kept vector as one byte per dimension, between the vector's own minimum and maximum. This is about a quarter of the float32 size. The rerank then uses the decoded values, so it is approximate, not exact: each value is within half a step of the original.
+
+On the synthetic clustered set in `crates/charms-core/tests/vector_storage.rs` (4,000 vectors, dimension 384, 4 bits), recall@10 is 0.999 with float32 and 0.984 with 8-bit, and the directory is about 2.5 times smaller. Measure on your own vectors. Choose it when disk is the limit, and keep the default when you need exact scores.
+
+Bindings: `vector_storage=` in Python, `vectorStorage` in Node and the browser package, `createCollectionWithStorage` in Swift and Kotlin. An unknown name is refused. Collections written by earlier versions read as `float32`, and they keep reading as before.
 
 ### Calibration and bit width
 

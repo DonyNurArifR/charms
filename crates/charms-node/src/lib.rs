@@ -97,11 +97,26 @@ impl Database {
         dimension: Option<u32>,
         bit_width: u32,
         keep_vectors: bool,
+        vector_storage: Option<String>,
     ) -> NapiResult<Collection> {
         let db = self.db()?;
         let dim = dimension.map(|d| d as usize);
-        let c =
-            guarded(|| db.create_collection_with(&name, dim, bit_width as usize, keep_vectors))?;
+        let storage = match vector_storage.as_deref() {
+            None => core::VectorStorage::Float32,
+            Some(name) => match core::VectorStorage::parse(name) {
+                Some(storage) => storage,
+                None => {
+                    return throw(Err(WireError::from(core::CharmsError::InvalidConfig(
+                        format!(
+                            "vectorStorage must be \"float32\" or \"quantized8\", got {name:?}"
+                        ),
+                    ))));
+                }
+            },
+        };
+        let c = guarded(|| {
+            db.create_collection_with_storage(&name, dim, bit_width as usize, keep_vectors, storage)
+        })?;
         Ok(Collection { inner: c })
     }
 

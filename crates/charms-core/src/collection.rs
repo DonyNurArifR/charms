@@ -19,6 +19,35 @@ use crate::value::{FieldKind, MetaValue};
 /// Largest id the store accepts. Ids are stored as i64 in the index files.
 pub const MAX_ID: u64 = i64::MAX as u64;
 
+/// How a collection that keeps vectors stores each one. `Float32` keeps the exact vector, and a search reranks with it
+/// exactly. `Quantized8` keeps 8-bit codes, about a quarter of the size, and reranks with the values they decode to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VectorStorage {
+    #[default]
+    Float32,
+    Quantized8,
+}
+
+impl VectorStorage {
+    /// The name used by the bindings: `"float32"` or `"quantized8"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            VectorStorage::Float32 => "float32",
+            VectorStorage::Quantized8 => "quantized8",
+        }
+    }
+
+    /// Parses a binding name. Anything else is `None`, which the caller reports as an invalid configuration.
+    pub fn parse(name: &str) -> Option<VectorStorage> {
+        match name {
+            "float32" => Some(VectorStorage::Float32),
+            "quantized8" => Some(VectorStorage::Quantized8),
+            _ => None,
+        }
+    }
+}
+
 /// Scopes whose statistics are kept between calls.
 const SCOPE_CACHE_ENTRIES: usize = 16;
 
@@ -676,8 +705,9 @@ struct Core {
     catalog: Arc<Catalog>,
     /// Sync the document log on every commit, not only at sync boundaries.
     durable: bool,
-    /// Documents keep their original vectors, and searches rerank the quantized candidates exactly.
-    keep_vectors: bool,
+    /// Documents keep their original vectors, and searches rerank the quantized candidates exactly. `None` when
+    /// they do not keep them. Otherwise, how the kept vectors are stored.
+    keep: Option<VectorStorage>,
     /// Counters for `write_stats`, and the lock trace.
     counters: WriteCounters,
     /// Test hook at each compaction transition: an observer, and one point that fails.
@@ -838,7 +868,8 @@ impl Core {
                 id: r.id,
                 text: r.text.as_str(),
                 metadata: values.as_slice(),
-                vector: self.keep_vectors.then_some(r.vector.as_slice()),
+                vector: self.keep.map(|_| r.vector.as_slice()),
+                quantized: self.keep == Some(VectorStorage::Quantized8),
             })
             .collect();
         #[cfg(test)]
@@ -1461,7 +1492,7 @@ impl Core {
         validate_vector(query, state.store.dim())?;
 
         // With kept vectors, the index supplies a larger pool, and the exact rerank keeps the best `top_k` of it.
-        let keep = self.keep_vectors;
+        let keep = self.keep.is_some();
         let pool = if keep {
             top_k.saturating_mul(RERANK_FACTOR)
         } else {
@@ -1671,7 +1702,7 @@ impl Collection {
         store: VectorStore,
         docs: DocStore,
         durable: bool,
-        keep_vectors: bool,
+        keep: Option<VectorStorage>,
     ) -> Self {
         let docs_len = docs.log_len();
         Self {
@@ -1682,7 +1713,7 @@ impl Collection {
                 index_path,
                 catalog,
                 durable,
-                keep_vectors,
+                keep,
                 counters: WriteCounters::default(),
                 #[cfg(test)]
                 compaction_hook: Mutex::new(None),
@@ -2757,6 +2788,7 @@ mod recovery_tests {
                     text: "orphan",
                     metadata: &[],
                     vector: None,
+                    quantized: false,
                 }])
                 .unwrap();
             state.docs.commit(staged);
