@@ -11,6 +11,7 @@
 //! to two row sets, "true" and "false", and the remaining rows are NULL. That is SQL's
 //! three-valued logic, so `NOT`, `!=` and missing fields behave as before (spec section 68).
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -1061,8 +1062,10 @@ impl DocStore {
         value: &MetaValue,
     ) -> Result<Vec<&Group>, CharmsError> {
         let index = &self.index[fi];
-        match key_for(index.kind, value) {
-            Ok(key) => {
+        // A float field compared with an integer goes through the scan: its key would round the integer to a float.
+        let mixed = index.kind == FieldKind::Float && matches!(value, MetaValue::Integer(_));
+        match (mixed, key_for(index.kind, value)) {
+            (false, Ok(key)) => {
                 let range: (Bound<&Key>, Bound<&Key>) = match cmp {
                     Cmp::Eq => (Bound::Included(&key), Bound::Included(&key)),
                     Cmp::Gt => (Bound::Excluded(&key), Bound::Unbounded),
@@ -1076,33 +1079,30 @@ impl DocStore {
                     .map(|(_, g)| g)
                     .collect())
             }
-            // Mixed integer and float comparisons: scan the distinct values of this field.
-            Err(_) => {
-                let as_f64 = match value {
-                    MetaValue::Integer(i) => *i as f64,
-                    MetaValue::Float(f) => *f,
-                    _ => {
-                        return Err(CharmsError::InvalidFilter(format!(
-                            "value {value:?} cannot be compared with a {} field",
-                            index.kind.as_str()
-                        )));
+            // Mixed integer and float comparisons: scan the distinct values of this field, comparing exactly.
+            _ => {
+                if !matches!(value, MetaValue::Integer(_) | MetaValue::Float(_)) {
+                    return Err(CharmsError::InvalidFilter(format!(
+                        "value {value:?} cannot be compared with a {} field",
+                        index.kind.as_str()
+                    )));
+                }
+                let holds = |stored: &Key| {
+                    let Some(ord) = compare_number(stored, value) else {
+                        return false;
+                    };
+                    match cmp {
+                        Cmp::Eq => ord == Ordering::Equal,
+                        Cmp::Gt => ord == Ordering::Greater,
+                        Cmp::Gte => ord != Ordering::Less,
+                        Cmp::Lt => ord == Ordering::Less,
+                        Cmp::Lte => ord != Ordering::Greater,
                     }
-                };
-                let holds = |x: f64| match cmp {
-                    Cmp::Eq => x == as_f64,
-                    Cmp::Gt => x > as_f64,
-                    Cmp::Gte => x >= as_f64,
-                    Cmp::Lt => x < as_f64,
-                    Cmp::Lte => x <= as_f64,
                 };
                 Ok(index
                     .values
                     .iter()
-                    .filter(|(k, _)| match k {
-                        Key::Int(i) => holds(*i as f64),
-                        Key::Float(f) => holds(*f),
-                        _ => false,
-                    })
+                    .filter(|(k, _)| matches!(k, Key::Int(_) | Key::Float(_)) && holds(k))
                     .map(|(_, g)| g)
                     .collect())
             }
@@ -1435,12 +1435,51 @@ fn check_row_capacity(rows: usize, incoming: usize) -> Result<(), CharmsError> {
     }
 }
 
+/// Compares a stored number with a filter value, exactly. `i64` and `f64` are compared without rounding the integer
+/// to a float, which is inexact above 2^53. `None` for a non-number or a NaN, which has no order.
+fn compare_number(stored: &Key, value: &MetaValue) -> Option<Ordering> {
+    match (stored, value) {
+        (Key::Int(i), MetaValue::Integer(j)) => Some(i.cmp(j)),
+        (Key::Int(i), MetaValue::Float(f)) => cmp_i64_f64(*i, *f),
+        (Key::Float(f), MetaValue::Float(g)) => f.partial_cmp(g),
+        (Key::Float(f), MetaValue::Integer(j)) => cmp_i64_f64(*j, *f).map(Ordering::reverse),
+        _ => None,
+    }
+}
+
+/// `i` against `f`, exactly. `None` when `f` is NaN.
+fn cmp_i64_f64(i: i64, f: f64) -> Option<Ordering> {
+    const TWO_63: f64 = 9_223_372_036_854_775_808.0;
+    if f.is_nan() {
+        None
+    } else if f >= TWO_63 {
+        Some(Ordering::Less)
+    } else if f < -TWO_63 {
+        Some(Ordering::Greater)
+    } else {
+        // In range, so the truncation is exact. Only the fraction is left to compare.
+        let t = f.trunc();
+        match i.cmp(&(t as i64)) {
+            Ordering::Equal => {
+                let frac = f - t;
+                Some(if frac > 0.0 {
+                    Ordering::Less
+                } else if frac < 0.0 {
+                    Ordering::Greater
+                } else {
+                    Ordering::Equal
+                })
+            }
+            other => Some(other),
+        }
+    }
+}
+
 fn key_for(kind: FieldKind, value: &MetaValue) -> Result<Key, CharmsError> {
     match (kind, value) {
         (FieldKind::Text, MetaValue::Text(s)) => Ok(Key::Text(s.clone())),
         (FieldKind::Integer, MetaValue::Integer(i)) => Ok(Key::Int(*i)),
         (FieldKind::Float, MetaValue::Float(f)) => Ok(Key::Float(if *f == 0.0 { 0.0 } else { *f })),
-        (FieldKind::Float, MetaValue::Integer(i)) => Ok(Key::Float(*i as f64)),
         (FieldKind::Boolean, MetaValue::Boolean(b)) => Ok(Key::Bool(*b)),
         (FieldKind::Timestamp, MetaValue::Timestamp(t)) => Ok(Key::Time(t.timestamp_micros())),
         _ => Err(CharmsError::InvalidMetadata(format!(
@@ -2497,5 +2536,58 @@ mod tests {
             "too few filters matched anything: {nonempty}"
         );
         fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+}
+
+#[cfg(test)]
+mod exact_compare_tests {
+    use super::{Key, cmp_i64_f64, compare_number};
+    use crate::value::MetaValue;
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    #[test]
+    fn integer_against_float_is_exact_at_the_edges() {
+        let two53 = 1i64 << 53;
+        assert_eq!(cmp_i64_f64(two53 + 1, two53 as f64), Some(Greater));
+        assert_eq!(cmp_i64_f64(two53, two53 as f64), Some(Equal));
+        assert_eq!(cmp_i64_f64(two53, (two53 + 2) as f64), Some(Less));
+        // Fractions: 3 is below 3.5 and above 2.5.
+        assert_eq!(cmp_i64_f64(3, 3.5), Some(Less));
+        assert_eq!(cmp_i64_f64(3, 2.5), Some(Greater));
+        assert_eq!(cmp_i64_f64(-3, -3.5), Some(Greater));
+        // Beyond the i64 range on either side.
+        assert_eq!(
+            cmp_i64_f64(i64::MAX, 9_223_372_036_854_775_808.0),
+            Some(Less)
+        );
+        assert_eq!(
+            cmp_i64_f64(i64::MIN, -9_223_372_036_854_775_808.0),
+            Some(Equal)
+        );
+        assert_eq!(
+            cmp_i64_f64(i64::MIN, -9_223_372_036_854_777_856.0),
+            Some(Greater)
+        );
+        assert_eq!(cmp_i64_f64(0, f64::NAN), None);
+    }
+
+    #[test]
+    fn stored_and_filter_values_compare_both_ways() {
+        assert_eq!(
+            compare_number(&Key::Float(2.5), &MetaValue::Integer(2)),
+            Some(Greater)
+        );
+        assert_eq!(
+            compare_number(&Key::Int(2), &MetaValue::Float(2.5)),
+            Some(Less)
+        );
+        assert_eq!(
+            compare_number(&Key::Float(-0.0), &MetaValue::Float(0.0)),
+            Some(Equal)
+        );
+        assert_eq!(
+            compare_number(&Key::Text("x".into()), &MetaValue::Integer(1)),
+            None
+        );
     }
 }
