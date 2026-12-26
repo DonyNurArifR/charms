@@ -221,6 +221,13 @@ impl Collection {
         top_k: f64,
         filter_json: Option<String>,
     ) -> Result<String, JsError> {
+        // A JavaScript number is a float: refuse a fraction or a value outside the safe integer range rather than
+        // truncating it silently.
+        if !(top_k.is_finite() && top_k.fract() == 0.0 && top_k.abs() <= 9_007_199_254_740_991.0) {
+            return Err(throw(WireError::invalid_argument(format!(
+                "topK must be a whole number, got {top_k}"
+            ))));
+        }
         let k = wire::parse_top_k(top_k as i64).map_err(throw)?;
         let filter = match filter_json {
             Some(text) => Some(wire::parse_filter(&text).map_err(throw)?),

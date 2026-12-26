@@ -331,7 +331,10 @@ pub fn parse_top_k(top_k: i64) -> WireResult<usize> {
     if top_k <= 0 {
         return Err(WireError::invalid_argument("topK must be above zero"));
     }
-    Ok(top_k as usize)
+    // `as usize` would wrap on a 32-bit target (wasm32), turning 2^32 + 1 into 1. Refuse it instead.
+    usize::try_from(top_k).map_err(|_| {
+        WireError::invalid_argument(format!("topK {top_k} is too large for this platform"))
+    })
 }
 
 // ---------- values out ----------
@@ -414,4 +417,29 @@ pub fn stats_json(
         "dimension": dimension,
         "bitWidth": bit_width,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_top_k;
+
+    #[test]
+    fn top_k_must_be_positive() {
+        assert!(parse_top_k(0).is_err());
+        assert!(parse_top_k(-3).is_err());
+        assert_eq!(parse_top_k(10).unwrap(), 10);
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn top_k_fits_on_a_64_bit_target() {
+        assert_eq!(parse_top_k(i64::MAX).unwrap(), i64::MAX as usize);
+    }
+
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn top_k_beyond_32_bits_is_refused_not_wrapped() {
+        assert!(parse_top_k((u32::MAX as i64) + 2).is_err());
+        assert_eq!(parse_top_k(u32::MAX as i64).unwrap(), u32::MAX as usize);
+    }
 }
