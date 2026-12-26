@@ -571,6 +571,10 @@ impl DocStore {
             .seek(SeekFrom::Start(old_len))
             .and_then(|_| file.write_all(buf));
         if let Err(e) = result {
+            // The truncation may fail too. Its error is dropped in favour of the write error: the bytes may then stay in
+            // the log past `self.len`. That is safe only because every caller of this function poisons the collection on
+            // error (see `stage_request` and `stage_deletes` in collection.rs), so nothing is written after them until a
+            // reopen, which treats the bytes as an unsynced tail.
             let _ = file.set_len(old_len);
             return Err(io_err(e));
         }

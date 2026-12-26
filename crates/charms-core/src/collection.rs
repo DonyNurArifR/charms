@@ -877,6 +877,9 @@ impl Core {
         {
             poison(state, e);
         }
+        // Only the first staged write is undone. Its `old_len` is where the whole batch starts, so truncating there
+        // also removes every later write of the batch. This holds because a batch stages its writes in order, and
+        // `batch.staged` keeps that order.
         let cause = match batch.staged.into_iter().next() {
             Some(first) => undo_or_poison(state, first, cause),
             None => cause,
