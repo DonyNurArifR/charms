@@ -3,7 +3,7 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
-## Unreleased
+## 1.7.1
 
 ### Changed
 - An integer written to a float field is refused when it is beyond 2^53 in magnitude, with `InvalidMetadataError`. Such an integer cannot be stored exactly as a float, and it used to be rounded without an error. Integers up to 2^53 are unchanged. Existing data is not affected.

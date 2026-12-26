@@ -1,6 +1,6 @@
 [package]
 name = "charms-node"
-version = "1.7.0"
+version = "1.7.1"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -11,7 +11,7 @@ name = "charms_node"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-charms-core = { version = "1.7.0", path = "../charms-core" }
+charms-core = { version = "1.7.1", path = "../charms-core" }
 charms-wire = { path = "../charms-wire" }
 napi = { version = "3.18", default-features = false, features = ["napi9"] }
 napi-derive = "3.9"
