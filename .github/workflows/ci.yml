@@ -43,6 +43,10 @@ jobs:
           cargo +1.89.0 check --locked --workspace
       - name: Rust tests
         run: cargo test --locked --workspace
+      # The vendored TurboVec is excluded from the workspace, so its own tests (including the durability and
+      # crash tests) run here. It has no lock file of its own, so this does not use --locked.
+      - name: Vendored TurboVec tests
+        run: cargo test --manifest-path third_party/turbovec/Cargo.toml --release
       - name: Build the wheel and sdist
         run: |
           pip install maturin
