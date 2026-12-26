@@ -46,6 +46,7 @@ fn main() {
                 text: "doc",
                 metadata: m.as_slice(),
                 vector: None,
+                quantized: false,
             })
             .collect();
         let staged = store.stage_puts(&refs).unwrap();

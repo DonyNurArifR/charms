@@ -155,4 +155,27 @@ class DatabaseTest {
         assertTrue(kotlin.math.abs(hits[0].score - 1f) < 1e-5f)
         db.closeDatabase()
     }
+
+    @Test
+    fun eightBitStorageNeedsKeepVectorsAndSearches() {
+        val db = openDatabase(dir.absolutePath, false)
+        try {
+            db.createCollectionWithStorage("a", 3uL, 4uL, false, "quantized8")
+            assertTrue("8-bit storage without keepVectors must be refused", false)
+        } catch (e: Exception) {
+            assertTrue(e.message.orEmpty().isNotEmpty())
+        }
+        try {
+            db.createCollectionWithStorage("b", 3uL, 4uL, true, "int4")
+            assertTrue("an unknown storage name must be refused", false)
+        } catch (e: Exception) {
+            assertTrue(e.message.orEmpty().isNotEmpty())
+        }
+        val c = db.createCollectionWithStorage("q", 3uL, 4uL, true, "quantized8")
+        c.add(1uL, v, "hello", emptyList())
+        c.add(2uL, listOf(0f, 1f, 0f), "bye", emptyList())
+        val hits = c.search(v, 1uL, null)
+        assertEquals(1uL, hits.first().id)
+        db.closeDatabase()
+    }
 }

@@ -761,8 +761,8 @@ impl PyVectorDB {
 
     // `bit_width=None` still parses, so an explicit None is accepted and means the default (4).
     #[pyo3(
-        signature = (name, dimension=None, bit_width=None, keep_vectors=false),
-        text_signature = "($self, name, dimension=None, bit_width=4, keep_vectors=False)"
+        signature = (name, dimension=None, bit_width=None, keep_vectors=false, vector_storage="float32"),
+        text_signature = "($self, name, dimension=None, bit_width=4, keep_vectors=False, vector_storage=\"float32\")"
     )]
     fn create_collection(
         &self,
@@ -771,7 +771,13 @@ impl PyVectorDB {
         dimension: Option<&Bound<'_, PyAny>>,
         bit_width: Option<&Bound<'_, PyAny>>,
         keep_vectors: bool,
+        vector_storage: &str,
     ) -> PyResult<PyCollection> {
+        let storage = core::VectorStorage::parse(vector_storage).ok_or_else(|| {
+            to_py_err(CoreError::InvalidConfig(format!(
+                "vector_storage must be \"float32\" or \"quantized8\", got {vector_storage:?}"
+            )))
+        })?;
         let dimension = match dimension {
             Some(d) if !d.is_none() => Some(py_usize(d, "dimension")?),
             _ => None,
@@ -783,7 +789,7 @@ impl PyVectorDB {
         let db = Arc::clone(self.db()?);
         let name = name.to_string();
         let inner = guarded(py, move || {
-            db.create_collection_with(&name, dimension, bit_width, keep_vectors)
+            db.create_collection_with_storage(&name, dimension, bit_width, keep_vectors, storage)
         })?;
         Ok(PyCollection { inner })
     }

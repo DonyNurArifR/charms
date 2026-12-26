@@ -53,6 +53,40 @@ pub struct DocRef<'a> {
     pub metadata: &'a [(String, MetaValue)],
     /// The original vector, stored after the metadata when the collection keeps vectors. `None` otherwise.
     pub vector: Option<&'a [f32]>,
+    /// Store `vector` as 8-bit codes instead of float32 (see `quantize`). Ignored when `vector` is `None`.
+    pub quantized: bool,
+}
+
+/// Count-word flag for an 8-bit vector record. The low 31 bits are the dimension. A float32 record has the flag
+/// clear, so records written before 8-bit storage read exactly as before.
+const QUANTIZED_FLAG: u32 = 0x8000_0000;
+
+/// Largest dimension a vector record can hold: the count word's low 31 bits.
+const MAX_VECTOR_LEN: usize = (QUANTIZED_FLAG - 1) as usize;
+
+/// Quantizes a vector to 8-bit codes between its own minimum and maximum. Returns the minimum, the step, and one
+/// code per dimension. A value decodes to `min + code * step`, so its error is at most half a step. A constant
+/// vector has step 0 and decodes exactly. Refuses non-finite values, which have no code.
+pub fn quantize(vector: &[f32]) -> Result<(f32, f32, Vec<u8>), CharmsError> {
+    if vector.iter().any(|v| !v.is_finite()) {
+        return Err(CharmsError::InvalidArgument(
+            "a vector must be finite to be stored in 8 bits".into(),
+        ));
+    }
+    let min = vector.iter().copied().fold(f32::INFINITY, f32::min);
+    let max = vector.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let step = (max - min) / 255.0;
+    let codes = vector
+        .iter()
+        .map(|&v| {
+            if step == 0.0 {
+                0
+            } else {
+                ((v - min) / step).round().clamp(0.0, 255.0) as u8
+            }
+        })
+        .collect();
+    Ok((min, step, codes))
 }
 
 /// Where a live document lives in the log.
@@ -1614,9 +1648,23 @@ fn encode_put(doc: &DocRef<'_>, fields: &[(String, FieldKind)]) -> Result<Vec<u8
         }
     }
     if let Some(vector) = doc.vector {
-        out.extend_from_slice(&(vector.len() as u32).to_le_bytes());
-        for value in vector {
-            out.extend_from_slice(&value.to_bits().to_le_bytes());
+        if vector.len() > MAX_VECTOR_LEN {
+            return Err(CharmsError::InvalidArgument(format!(
+                "a vector of {} values is too long to store",
+                vector.len()
+            )));
+        }
+        if doc.quantized {
+            let (min, step, codes) = quantize(vector)?;
+            out.extend_from_slice(&(vector.len() as u32 | QUANTIZED_FLAG).to_le_bytes());
+            out.extend_from_slice(&min.to_bits().to_le_bytes());
+            out.extend_from_slice(&step.to_bits().to_le_bytes());
+            out.extend_from_slice(&codes);
+        } else {
+            out.extend_from_slice(&(vector.len() as u32).to_le_bytes());
+            for value in vector {
+                out.extend_from_slice(&value.to_bits().to_le_bytes());
+            }
         }
     }
     if out.len() > MAX_PAYLOAD {
@@ -1651,10 +1699,21 @@ fn decode_vector(payload: &[u8]) -> Result<Option<Vec<f32>>, CharmsError> {
     if r.pos == payload.len() {
         return Ok(None);
     }
-    let count = r.u32()? as usize;
-    let mut vector = Vec::with_capacity(count);
-    for _ in 0..count {
-        vector.push(f32::from_bits(r.u32()?));
+    let header = r.u32()?;
+    let count = (header & !QUANTIZED_FLAG) as usize;
+    // Never reserve more than the payload can hold, so a damaged count cannot ask for a huge allocation.
+    let mut vector = Vec::with_capacity(count.min(payload.len()));
+    if header & QUANTIZED_FLAG != 0 {
+        let min = f32::from_bits(r.u32()?);
+        let step = f32::from_bits(r.u32()?);
+        for _ in 0..count {
+            let code = r.u8()?;
+            vector.push(min + f32::from(code) * step);
+        }
+    } else {
+        for _ in 0..count {
+            vector.push(f32::from_bits(r.u32()?));
+        }
     }
     if r.pos != payload.len() {
         return Err(CharmsError::RecoveryError(
@@ -1986,6 +2045,7 @@ mod tests {
                 text,
                 metadata: meta.as_slice(),
                 vector: None,
+                quantized: false,
             })
             .collect();
         let staged = store.stage_puts(&refs).unwrap();
@@ -2222,6 +2282,7 @@ mod tests {
                 text: "old",
                 metadata: &first,
                 vector: None,
+                quantized: false,
             }])
             .unwrap();
         store.commit(staged);
@@ -2233,6 +2294,7 @@ mod tests {
                 text: "new",
                 metadata: &second,
                 vector: None,
+                quantized: false,
             }])
             .unwrap();
         store.commit(staged);
@@ -2245,6 +2307,7 @@ mod tests {
                     text: "filler",
                     metadata: &filler,
                     vector: None,
+                    quantized: false,
                 }])
                 .unwrap();
             store.commit(staged);
@@ -2281,6 +2344,7 @@ mod tests {
                     text: t.as_str(),
                     metadata: m.as_slice(),
                     vector: None,
+                    quantized: false,
                 })
                 .collect();
             let staged = store.stage_puts(&refs).unwrap();

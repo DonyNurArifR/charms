@@ -288,7 +288,10 @@ export class Database {
     return callNative(() => this._native.path);
   }
 
-  /** Creates a collection. `bitWidth` is 2, 3 or 4 (default 4). `keepVectors` stores originals for exact reranking. */
+  /**
+   * Creates a collection. `bitWidth` is 2, 3 or 4 (default 4). `keepVectors` stores originals for exact reranking.
+   * `vectorStorage` is `"float32"` (default, exact) or `"quantized8"` (about a quarter of the size, needs `keepVectors`).
+   */
   createCollection(name, options = {}) {
     const native = callNative(() =>
       this._native.createCollection(
@@ -296,6 +299,7 @@ export class Database {
         options.dimension ?? undefined,
         options.bitWidth ?? 4,
         options.keepVectors ?? this._keepVectors,
+        options.vectorStorage ?? undefined,
       ),
     );
     return new Collection(native);

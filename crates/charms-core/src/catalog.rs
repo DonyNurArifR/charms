@@ -39,6 +39,13 @@ pub struct Entry {
     /// so catalogs for collections without it are written and read exactly as before.
     #[serde(default, skip_serializing_if = "is_false")]
     pub keep_vectors: bool,
+    /// How kept vectors are stored. Omitted for float32, so catalogs without it are written and read as before.
+    #[serde(default, skip_serializing_if = "is_float32")]
+    pub vector_storage: crate::collection::VectorStorage,
+}
+
+fn is_float32(value: &crate::collection::VectorStorage) -> bool {
+    *value == crate::collection::VectorStorage::Float32
 }
 
 fn is_false(value: &bool) -> bool {
@@ -251,5 +258,39 @@ impl Catalog {
             )));
         }
         sync_parent(path).map_err(Persist::MaybeApplied)
+    }
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::Entry;
+    use crate::collection::VectorStorage;
+
+    fn entry_json(extra: &str) -> String {
+        format!(
+            r#"{{"name":"docs","dimension":8,"bit_width":4,"fields":[],"durable_log_len":0{extra}}}"#
+        )
+    }
+
+    #[test]
+    fn an_entry_without_the_field_reads_as_float32() {
+        let e: Entry = serde_json::from_str(&entry_json(",\"keep_vectors\":true")).unwrap();
+        assert!(e.keep_vectors);
+        assert_eq!(e.vector_storage, VectorStorage::Float32);
+    }
+
+    #[test]
+    fn float32_is_not_written_and_quantized_round_trips() {
+        let mut e: Entry = serde_json::from_str(&entry_json("")).unwrap();
+        let text = serde_json::to_string(&e).unwrap();
+        assert!(
+            !text.contains("vector_storage"),
+            "float32 must stay out of old catalogs: {text}"
+        );
+        e.vector_storage = VectorStorage::Quantized8;
+        let text = serde_json::to_string(&e).unwrap();
+        assert!(text.contains("\"vector_storage\":\"quantized8\""), "{text}");
+        let back: Entry = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.vector_storage, VectorStorage::Quantized8);
     }
 }

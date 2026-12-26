@@ -188,4 +188,16 @@ final class DatabaseTests: XCTestCase {
         XCTAssertLessThan(abs((hits.first?.score ?? 0) - 1), 1e-5)
         try db.closeDatabase()
     }
+
+    func testEightBitStorageNeedsKeepVectorsAndSearches() throws {
+        let db = try openDatabase(path: dir.path, durable: false)
+        XCTAssertThrowsError(try db.createCollectionWithStorage(name: "a", dimension: 3, bitWidth: 4, keepVectors: false, vectorStorage: "quantized8"))
+        XCTAssertThrowsError(try db.createCollectionWithStorage(name: "b", dimension: 3, bitWidth: 4, keepVectors: true, vectorStorage: "int4"))
+        let c = try db.createCollectionWithStorage(name: "q", dimension: 3, bitWidth: 4, keepVectors: true, vectorStorage: "quantized8")
+        try c.add(id: 1, vector: v, text: "hello", metadata: [])
+        try c.add(id: 2, vector: [0, 1, 0], text: "bye", metadata: [])
+        let hits = try c.search(vector: v, topK: 1, filter: nil)
+        XCTAssertEqual(hits.first?.id, 1)
+        try db.closeDatabase()
+    }
 }

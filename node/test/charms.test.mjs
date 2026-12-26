@@ -157,3 +157,22 @@ test('a collection with kept vectors gives exact scores', () => {
   db.close();
   rmSync(dir, { recursive: true, force: true });
 });
+
+test('8-bit kept vectors need keepVectors, reject unknown storage, and rerank within a rounding step', () => {
+  const dir = tempDir();
+  const db = openDatabase(join(dir, 'db'));
+  assert.throws(() => db.createCollection('a', { dimension: 8, vectorStorage: 'quantized8' }), CharmsError);
+  assert.throws(() => db.createCollection('b', { dimension: 8, keepVectors: true, vectorStorage: 'int4' }), CharmsError);
+  const c = db.createCollection('q', { dimension: 8, keepVectors: true, vectorStorage: 'quantized8' });
+  const rows = [];
+  for (let i = 0; i < 200; i++) rows.push({ id: i, vector: vec(i), text: `${i}` });
+  c.addMany(rows);
+  const q = vec(42);
+  const hits = c.search(q, { topK: 3 });
+  const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+  // Each returned score is within the codec's rounding error of the exact inner product with that document.
+  const bound = q.reduce((s, x) => s + Math.abs(x), 0) / 255 + 1e-6;
+  for (const h of hits) assert.ok(Math.abs(h.score - dot(q, rows[h.id].vector)) <= bound, `score ${h.score} is off by more than ${bound}`);
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});

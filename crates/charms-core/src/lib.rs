@@ -21,7 +21,8 @@ pub mod value;
 mod bench_search;
 
 pub use collection::{
-    Collection, GROUP_BUCKETS, Hit, LockEvent, Record, RecoveryReport, Retrieval, WriteStats,
+    Collection, GROUP_BUCKETS, Hit, LockEvent, Record, RecoveryReport, Retrieval, VectorStorage,
+    WriteStats,
 };
 pub use database::{MetadataSync, VectorDB};
 pub use docstore::{DocumentRow, FieldStats};

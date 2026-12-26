@@ -150,3 +150,22 @@ test('opening before initCharms is refused with a code', async () => {
   const fresh = await import(`../index.mjs?fresh=${Date.now()}`);
   expectCode(() => fresh.openMemoryDatabase(), 'NOT_INITIALIZED');
 });
+
+test('8-bit kept vectors need keepVectors, reject unknown storage, and rerank within a rounding step', () => {
+  const db = openMemoryDatabase();
+  // The in-memory database keeps vectors by default, so the refusal needs keepVectors: false.
+  assert.throws(() => db.createCollection('a', { dimension: 8, keepVectors: false, vectorStorage: 'quantized8' }), CharmsError);
+  assert.throws(() => db.createCollection('b', { dimension: 8, keepVectors: true, vectorStorage: 'int4' }), CharmsError);
+  const c = db.createCollection('q', { dimension: 8, keepVectors: true, vectorStorage: 'quantized8' });
+  const vec = (seed) => Array.from({ length: 8 }, (_, i) => Math.sin(seed * 12.9898 + i * 78.233));
+  const rows = [];
+  for (let i = 0; i < 200; i++) rows.push({ id: i, vector: vec(i), text: `${i}` });
+  c.addMany(rows);
+  const q = vec(42);
+  const hits = c.search(q, { topK: 3 });
+  const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+  // Values lie in [-1, 1], so each stored value is within 1/255 of the original, and a score within sum(|q|)/255.
+  const bound = q.reduce((s, x) => s + Math.abs(x), 0) / 255 + 1e-6;
+  for (const h of hits) assert.ok(Math.abs(h.score - dot(q, rows[h.id].vector)) <= bound, `score ${h.score} is off by more than ${bound}`);
+  db.close();
+});

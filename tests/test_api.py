@@ -655,3 +655,19 @@ def test_integer_past_2_53_on_a_float_field_is_refused(db):
     assert collection.count() == 1
     collection.add(id=3, vector=[1.0, 0.0, 0.0], text="c", metadata={"n": 2**53})
     assert collection.count() == 2
+
+
+def test_quantized8_storage_round_trips_and_needs_keep_vectors(db):
+    with pytest.raises(charms.CharmsError):
+        db.create_collection("bad", dimension=3, keep_vectors=False, vector_storage="quantized8")
+    with pytest.raises(charms.CharmsError):
+        db.create_collection("bad2", dimension=3, keep_vectors=True, vector_storage="int4")
+    collection = db.create_collection(
+        "q8", dimension=3, keep_vectors=True, vector_storage="quantized8"
+    )
+    collection.add(id=1, vector=[1.0, 0.0, 0.0], text="a", metadata={"t": "x"})
+    collection.add(id=2, vector=[0.0, 1.0, 0.0], text="b", metadata={"t": "y"})
+    hits = collection.search([0.9, 0.1, 0.0], top_k=1)
+    assert hits[0]["id"] == 1
+    # The score is the inner product with the query, 0.9 here. The 8-bit vector decodes to within a rounding step.
+    assert hits[0]["score"] == pytest.approx(0.9, abs=0.005)
