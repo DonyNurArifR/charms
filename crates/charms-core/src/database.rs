@@ -93,17 +93,19 @@ impl VectorDB {
         let lock = acquire_lock(&root)?;
         let catalog = Arc::new(Catalog::open(&root.join("catalog.json"))?);
         let durable = sync == MetadataSync::Full;
-        migrate_legacy_files(&root, &catalog.names()?)?;
+        let moves = legacy_moves(&root, &catalog.names()?)?;
 
-        // Phase one checks every collection without writing. A refused open therefore leaves every file as
-        // it was, including the files of collections that passed.
-        let mut planned = Vec::new();
-        for name in catalog.names()? {
-            planned.push(plan_collection(&root, &catalog, &name)?);
+        // Phase one checks every collection without writing. It reads legacy files where they are, so a refused open
+        // leaves every file as it was, including the files of collections that passed.
+        let mut planned = plan_all(&root, &catalog)?;
+
+        // Phase two runs once every collection has passed. Legacy files are renamed, and the collections are planned
+        // again against the new names. Then interrupted compactions are settled, torn tails removed, and the tails of
+        // interrupted writes repaired.
+        if !moves.is_empty() {
+            apply_legacy_moves(&moves)?;
+            planned = plan_all(&root, &catalog)?;
         }
-
-        // Phase two runs once every collection has passed. Only now are interrupted compactions settled,
-        // torn tails removed, and the tails of interrupted writes repaired.
         catalog.clear_stale_temp();
         let mut collections = HashMap::new();
         let mut recovery = RecoveryReport::default();
@@ -394,6 +396,15 @@ struct Planned {
 ///
 /// A log that is missing while the catalog says it held synced bytes is refused, not recreated:
 /// recreating it would hide the loss.
+/// Plans every collection, in catalog order. Writes nothing.
+fn plan_all(root: &Path, catalog: &Catalog) -> Result<Vec<Planned>, CharmsError> {
+    catalog
+        .names()?
+        .iter()
+        .map(|name| plan_collection(root, catalog, name))
+        .collect()
+}
+
 fn plan_collection(root: &Path, catalog: &Catalog, name: &str) -> Result<Planned, CharmsError> {
     let entry = catalog
         .get(name)?
@@ -401,7 +412,7 @@ fn plan_collection(root: &Path, catalog: &Catalog, name: &str) -> Result<Planned
     let settled = settle_plan(root, name, &entry)?;
     let durable_log_len = settled.unwrap_or(entry.durable_log_len);
     let schema = entry.schema()?;
-    let path = docs_path(root, name);
+    let path = resolved(docs_path(root, name), legacy_docs_path(root, name));
     let docs_missing = !path.exists();
     let docs = if docs_missing {
         if durable_log_len > 0 {
@@ -414,7 +425,7 @@ fn plan_collection(root: &Path, catalog: &Catalog, name: &str) -> Result<Planned
     } else {
         DocStore::open_unchecked(&path, schema.clone(), durable_log_len)?
     };
-    let index_path = index_path(root, name);
+    let index_path = resolved(index_path(root, name), legacy_index_path(root, name));
     let store = if index_path.exists() {
         VectorStore::load(&index_path, entry.dimension)?
     } else {
@@ -503,7 +514,18 @@ fn legacy_docs_path(root: &Path, name: &str) -> PathBuf {
 /// folder, so it is atomic, and the folder is synced after it. A collection with both names present is refused:
 /// the open does not guess which file is current. All checks run before the first rename, so a refusal changes
 /// nothing.
-fn migrate_legacy_files(root: &Path, names: &[String]) -> Result<(), CharmsError> {
+/// The file to read for a current name: the current file if it exists, else the legacy file if that exists. Neither
+/// is renamed here; `apply_legacy_moves` does that once every collection has passed its checks.
+fn resolved(current: PathBuf, legacy: PathBuf) -> PathBuf {
+    if !current.exists() && legacy.exists() {
+        legacy
+    } else {
+        current
+    }
+}
+
+/// The renames that move legacy files to their current names, and the refusal when both exist. Renames nothing.
+fn legacy_moves(root: &Path, names: &[String]) -> Result<Vec<(PathBuf, PathBuf)>, CharmsError> {
     let mut moves = Vec::new();
     for name in names {
         for (current, legacy) in [
@@ -523,9 +545,13 @@ fn migrate_legacy_files(root: &Path, names: &[String]) -> Result<(), CharmsError
             }
         }
     }
+    Ok(moves)
+}
+
+fn apply_legacy_moves(moves: &[(PathBuf, PathBuf)]) -> Result<(), CharmsError> {
     for (legacy, current) in moves {
-        fs::rename(&legacy, &current).map_err(io_err)?;
-        sync_parent(&current)?;
+        fs::rename(legacy, current).map_err(io_err)?;
+        sync_parent(current)?;
     }
     Ok(())
 }
@@ -665,6 +691,33 @@ mod tests {
         assert!(vectors.join("docs.cvec").exists());
         assert!(!docs.join("docs.zdocs").exists());
         assert!(!vectors.join("docs.zvec").exists());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A refused open must leave every file as it was (see `open_with`). A legacy file is renamed by the migration,
+    /// which runs before the checks, so a refusal of the same collection must not leave it renamed.
+    #[test]
+    fn a_refused_open_does_not_rename_a_legacy_file() {
+        let dir = one_closed_collection("refused-legacy");
+        let docs = dir.join("docs");
+        fs::rename(docs.join("docs.cdocs"), docs.join("docs.zdocs")).unwrap();
+        // Shorten the legacy log below the length the catalog recorded: the open must refuse it.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(docs.join("docs.zdocs"))
+            .unwrap()
+            .set_len(0)
+            .unwrap();
+
+        assert!(VectorDB::open(&dir).is_err(), "open should be refused");
+        assert!(
+            docs.join("docs.zdocs").exists(),
+            "the refused open renamed the legacy file"
+        );
+        assert!(
+            !docs.join("docs.cdocs").exists(),
+            "the refused open renamed the legacy file"
+        );
         fs::remove_dir_all(&dir).ok();
     }
 
