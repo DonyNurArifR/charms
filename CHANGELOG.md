@@ -3,7 +3,7 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
-## Unreleased
+## 1.8.0
 
 ### Added
 - `vector_storage="quantized8"` for collections with `keep_vectors`: kept vectors are stored as one byte per dimension, about a quarter of the float32 size. Searches rerank with the decoded values, so the scores are approximate (each within half a step of the original). The default stays `"float32"`, which is exact. Available in Rust (`create_collection_with_storage`), Python, Node, the browser package, Swift and Kotlin. Collections written by earlier versions keep reading as before.
