@@ -1,6 +1,6 @@
 [package]
 name = "charms-wire"
-version = "1.7.1"
+version = "1.8.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -8,7 +8,7 @@ publish = false
 description = "The JSON wire format shared by the JavaScript bindings (Node.js and WebAssembly)."
 
 [dependencies]
-charms-core = { version = "1.7.1", path = "../charms-core" }
+charms-core = { version = "1.8.0", path = "../charms-core" }
 chrono = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
