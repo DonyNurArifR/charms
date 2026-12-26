@@ -72,3 +72,106 @@ fn float_range_on_an_integer_field_is_exact_above_2_53() {
     assert_eq!(got, vec![2, 3]);
     fs::remove_dir_all(&dir).ok();
 }
+
+// Writing an integer into a float field. Integers up to 2^53 are exact as f64 and are stored. Larger ones would be
+// rounded silently, so they are refused, and nothing is stored.
+
+use charms_core::{CharmsError, Record};
+
+fn float_collection(tag: &str) -> (PathBuf, VectorDB) {
+    let dir = temp_dir(tag);
+    let db = VectorDB::open(&dir).unwrap();
+    let c = db.create_collection("c", Some(4), 4).unwrap();
+    // The schema is fixed by a first document with a float field.
+    c.add(
+        0,
+        &[1.0, 0.0, 0.0, 0.0],
+        "d",
+        vec![("n".to_string(), MetaValue::Float(0.5))],
+    )
+    .unwrap();
+    (dir, db)
+}
+
+fn add_int(db: &VectorDB, id: u64, n: i64) -> Result<(), CharmsError> {
+    let c = db.get_collection("c").unwrap();
+    c.add(
+        id,
+        &[1.0, 0.0, 0.0, 0.0],
+        "d",
+        vec![("n".to_string(), MetaValue::Integer(n))],
+    )
+}
+
+#[test]
+fn integers_up_to_2_53_are_stored_in_a_float_field() {
+    let (dir, db) = float_collection("edge-ok");
+    add_int(&db, 1, BIG).unwrap();
+    add_int(&db, 2, -BIG).unwrap();
+    let c = db.get_collection("c").unwrap();
+    assert_eq!(c.count().unwrap(), 3);
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn integers_past_2_53_are_refused_and_nothing_is_stored() {
+    let (dir, db) = float_collection("edge-refused");
+    for n in [BIG + 1, -(BIG + 1), i64::MAX, i64::MIN] {
+        assert!(
+            matches!(add_int(&db, 9, n), Err(CharmsError::InvalidMetadata(_))),
+            "{n} should be refused"
+        );
+    }
+    let c = db.get_collection("c").unwrap();
+    assert_eq!(c.count().unwrap(), 1, "only the schema document is stored");
+    // The collection still accepts valid writes after a refusal.
+    add_int(&db, 2, 7).unwrap();
+    assert_eq!(c.count().unwrap(), 2);
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_refused_value_in_a_batch_refuses_the_whole_batch() {
+    let (dir, db) = float_collection("edge-batch");
+    let c = db.get_collection("c").unwrap();
+    let record = |id: u64, n: i64| Record {
+        id,
+        vector: vec![1.0, 0.0, 0.0, 0.0],
+        text: "d".into(),
+        metadata: vec![("n".to_string(), MetaValue::Integer(n))],
+    };
+    let batch = [record(10, 1), record(11, BIG + 1), record(12, 2)];
+    assert!(matches!(
+        c.add_many(&batch),
+        Err(CharmsError::InvalidMetadata(_))
+    ));
+    assert_eq!(c.count().unwrap(), 1, "no record of the batch is stored");
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn an_integer_field_keeps_values_past_2_53_exactly() {
+    // The first document defines the field as an integer, so nothing is converted.
+    let dir = temp_dir("edge-int-field");
+    let db = VectorDB::open(&dir).unwrap();
+    let c = db.create_collection("c", Some(4), 4).unwrap();
+    c.add(
+        1,
+        &[1.0, 0.0, 0.0, 0.0],
+        "d",
+        vec![("n".to_string(), MetaValue::Integer(BIG + 1))],
+    )
+    .unwrap();
+    let hits = c
+        .search(
+            &[1.0, 0.0, 0.0, 0.0],
+            10,
+            Some(&Filter::Eq {
+                field: "n".into(),
+                value: MetaValue::Integer(BIG + 1),
+            }),
+        )
+        .unwrap();
+    assert_eq!(hits.iter().map(|h| h.id).collect::<Vec<_>>(), vec![1]);
+    fs::remove_dir_all(&dir).ok();
+}

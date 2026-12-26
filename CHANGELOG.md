@@ -5,6 +5,14 @@ project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the
 
 ## Unreleased
 
+### Changed
+- An integer written to a float field is refused when it is beyond 2^53 in magnitude, with `InvalidMetadataError`. Such an integer cannot be stored exactly as a float, and it used to be rounded without an error. Integers up to 2^53 are unchanged. Existing data is not affected.
+
+### Fixed
+- Filters that compare an integer with a float (or a float with an integer) are exact above 2^53. Before, a filter could match documents with a different value.
+- On 32-bit and WebAssembly targets, a `top_k` beyond 32 bits was wrapped, and a fractional `top_k` was cut. Both are now refused.
+- A refused open no longer renames legacy files. Files are renamed only after every collection has passed its checks.
+
 ## 1.7.0
 
 ### Added
