@@ -151,4 +151,10 @@ jobs:
           cd dist
           sha256sum * > SHA256SUMS.txt
           cd ..
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          # A rerun of this workflow finds the release already made by the first run, so attach the files to it
+          # instead of failing on the duplicate tag.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          fi
