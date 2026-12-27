@@ -108,10 +108,11 @@ Measured on the reference machine at 1M rows, dim 384 (docs/BENCHMARKS.md):
 
 Not done:
 
-- **Cross-platform CI** runs on GitHub Actions for Ubuntu, macOS and Windows: Rust tests on Rust 1.89 and stable,
-  Python wheel tests in a fresh venv on all three OS, plus a dependency audit and license check. Each release builds
-  five wheels and an sdist, and smoke-tests them on three OS. The Intel macOS wheel is built but has not been run.
-  No PyPI release yet.
+- **CI** runs on GitHub Actions on Ubuntu and Windows. Linux runs the formatter, clippy, the minimum-version check on
+  Rust 1.89, the tests on stable, a dependency audit and license check, and the Python tests on the built wheel.
+  Windows runs the Rust and Python tests. The Node.js and browser packages are built and tested on Ubuntu. macOS is not
+  in CI or in the release builds. Each release builds three wheels (Linux x86_64 and aarch64, Windows x86_64) and an
+  sdist. macOS users build from the sdist.
 - **Power-loss behavior** is tested at the process level (`kill -9`) and at the byte level (every cut point in a torn
   record). Real power-loss testing on hardware is not done.
 - **Compound filters** cost about 10x an unfiltered search at 1M rows. Most of that is TurboVec's allowlist search, not

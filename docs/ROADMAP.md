@@ -44,9 +44,9 @@ not. Items marked done are verified in the code and the test suite; the tests ar
    commit `a3c17ff`, before R3, so this is not a compaction effect. It is larger than the compaction transient
    (12.6 MB at 200,000). The first step is to attribute it: per-allocation-site counts during a writer-and-reader run.
    `docs/BENCHMARKS.md`, "Memory of background compaction", has the measurements.
-2. **Windows is not verified for R3.** CI runs on `windows-latest`, but only on pushes to `main` and on pull requests, and
-   this branch's code has not run there. Directory sync is not performed on Windows (`sync_parent`). Whether to run CI on
-   this branch is a decision for the owner: it needs a trigger change or a pull request.
+2. **Windows directory sync is not performed.** CI has a Windows job (`.github/workflows/ci.yml`, `windows`). It runs on
+   pushes to `main` and on release tags, not on pull requests or branch pushes. Directory sync is not performed on Windows
+   (`sync_parent`), so the Windows job does not check it.
 3. **Background compaction: implemented (R3, stages 1 and 2, verified in section 15 of `docs/R3.md`).** The build runs
    without the lock, and the swap holds it for about 22 to 25 ms at 200,000 live documents, 23 ms of it filesystem time.
    The old row table is freed outside the lock. Open: the peak heap during a build is about 166 MB against 74 MB, of which
@@ -70,7 +70,9 @@ not. Items marked done are verified in the code and the test suite; the tests ar
 6. **Intel macOS wheel: cross-built, not run.** The x86_64 wheel builds here (tag `macosx_10_12_x86_64`, the native module is
    an x86_64 Mach-O). This Mac has no Rosetta, so the wheel cannot be run. Running it needs Rosetta installed.
 7. **Agent tools have not been run against a hosted model.** Local-model behaviour is documented in API.md.
-8. **PyPI trusted publisher is not configured.** That is a repository setting, not a code change.
+8. **PyPI publishing uses trusted publishing.** `release.yml` publishes without a password, in the `pypi` environment, only
+   when the `PYPI_PUBLISH` repository variable is `true`. The trusted-publisher registration on PyPI and the environment's
+   reviewer settings are not visible from this repository.
 9. **Per-component memory breakdown** is not measured. The index split in ARCHITECTURE.md is computed from struct sizes.
 10. **No in-place metadata update.** A changed document is deleted and added again. Adding an update would need its own
     consistency rules.

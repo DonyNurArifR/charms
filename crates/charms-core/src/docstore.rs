@@ -1860,14 +1860,28 @@ fn push_frame(buf: &mut Vec<u8>, payload: &[u8]) {
 
 /// Reads the frames of the log at `path` that lie entirely below `end`, and returns the offset and length of
 /// each PUT that is live at `end`: no DEL below `end` removes it. The offsets are in log order.
+/// Refuses a frame whose length runs past the end of the log, or is above `MAX_PAYLOAD`. Called before the
+/// payload buffer is allocated, so a corrupt length cannot make the reader allocate more than a legal frame.
+fn check_frame_len(pos: u64, len: u32, file_len: u64) -> Result<(), CharmsError> {
+    let frame_end = pos + FRAME_HEADER as u64 + u64::from(len);
+    if len as usize > MAX_PAYLOAD || frame_end > file_len {
+        return Err(CharmsError::RecoveryError(format!(
+            "frame at byte {pos} has length {len}, which runs past the end of the log ({file_len} bytes) or is above the {MAX_PAYLOAD}-byte limit"
+        )));
+    }
+    Ok(())
+}
+
 fn live_frames_below(path: &Path, end: u64) -> Result<Vec<(u64, u32)>, CharmsError> {
     let mut input = BufReader::with_capacity(1 << 20, File::open(path).map_err(io_err)?);
+    let file_len = input.get_ref().metadata().map_err(io_err)?.len();
     let mut live: HashMap<u64, (u64, u32)> = HashMap::new();
     let mut pos: u64 = 0;
     let mut header = [0u8; FRAME_HEADER];
     while pos < end {
         input.read_exact(&mut header).map_err(io_err)?;
         let len = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
+        check_frame_len(pos, len, file_len)?;
         let mut payload = vec![0u8; len as usize];
         input.read_exact(&mut payload).map_err(io_err)?;
         if payload.len() >= 9 {
@@ -1898,12 +1912,14 @@ fn copy_live_frames(
     out: &mut impl Write,
 ) -> Result<(), CharmsError> {
     let mut input = BufReader::with_capacity(1 << 20, File::open(path).map_err(io_err)?);
+    let file_len = input.get_ref().metadata().map_err(io_err)?.len();
     let mut pos: u64 = 0;
     let mut next = 0usize;
     let mut header = [0u8; FRAME_HEADER];
     while next < wanted.len() {
         input.read_exact(&mut header).map_err(io_err)?;
         let len = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
+        check_frame_len(pos, len, file_len)?;
         let payload_off = pos + FRAME_HEADER as u64;
         if wanted[next].0 == payload_off {
             if wanted[next].1 != len {
@@ -2657,5 +2673,60 @@ mod exact_compare_tests {
             compare_number(&Key::Text("x".into()), &MetaValue::Integer(1)),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod frame_len_tests {
+    use super::*;
+
+    /// Writes a log whose only frame header claims `len` bytes, followed by `body` bytes of zeros.
+    fn log_with_frame(tag: &str, len: u32, body: usize) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("charms-frame-len-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("docs.cdocs");
+        let mut bytes = Vec::with_capacity(FRAME_HEADER + body);
+        bytes.extend_from_slice(&len.to_le_bytes());
+        bytes.extend_from_slice(&[0u8; 4]);
+        bytes.resize(FRAME_HEADER + body, 0);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn assert_refused(result: Result<impl std::fmt::Debug, CharmsError>) {
+        match result {
+            Err(CharmsError::RecoveryError(msg)) => {
+                assert!(msg.contains("frame at byte 0"), "{msg}");
+            }
+            other => panic!("expected RecoveryError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn length_past_end_of_file_is_refused_before_allocating() {
+        // 4 GiB-class length in a file that holds only the header.
+        let path = log_with_frame("past-eof", u32::MAX, 0);
+        assert_refused(live_frames_below(&path, FRAME_HEADER as u64));
+        assert_refused(copy_live_frames(
+            &path,
+            &[(FRAME_HEADER as u64, u32::MAX)],
+            &mut io::sink(),
+        ));
+    }
+
+    #[test]
+    fn length_above_max_payload_within_file_is_refused() {
+        // MAX_PAYLOAD + 1 bytes do fit in the file, so only the limit can refuse this frame.
+        let len = (MAX_PAYLOAD + 1) as u32;
+        let path = log_with_frame("over-limit", len, MAX_PAYLOAD + 1);
+        let file_len = fs::metadata(&path).unwrap().len();
+        assert_refused(live_frames_below(&path, file_len));
+        assert_refused(copy_live_frames(
+            &path,
+            &[(FRAME_HEADER as u64, len)],
+            &mut io::sink(),
+        ));
     }
 }

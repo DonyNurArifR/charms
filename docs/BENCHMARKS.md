@@ -3,6 +3,8 @@
 Reference machine: Apple arm64 laptop, macOS. Release build. Dimension 384, 4-bit TurboVec, top-10 results.
 Each search row is the p50 / p95 / p99 of 200 random queries. Each run uses a fresh database directory.
 
+**Status of these numbers.** They are from earlier runs on one Apple arm64 laptop. They were not re-measured in the stabilization run, and no number here changed in it. The benchmark scripts are described in `benchmarks/README.md`, with their limitations. Quote a number only with the machine and the date of the run.
+
 The sections below give the current measurements. The other examples are `filter_profile` (filter steps alone) and
 `compound_breakdown` (compound filter split into its steps). Reproduction commands are in each section.
 

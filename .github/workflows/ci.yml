@@ -1,8 +1,9 @@
 name: CI
 
-# Three jobs: Linux runs every check, Windows runs the tests and builds the wheel, and android builds the .aar
-# (android.yml). The Android device tests are not here: they are manual, in android-device.yml. macOS is not in CI: GitHub
-# macOS runners often never start, so it is tested by the release build instead.
+# Five jobs: Linux runs every Rust and Python check, Windows runs the tests and builds the wheel, android builds the
+# .aar (android.yml), and node and web test the JavaScript packages. The Android device tests are not here: they are
+# manual, in android-device.yml. macOS is not in CI: GitHub macOS runners often never start, so it is tested by the
+# release build instead.
 # CI runs when a change lands on main (a merge) and when a release is tagged. Pushes to a branch do not run it,
 # to save free-plan minutes. Documentation-only changes do not run it either.
 on:
@@ -24,15 +25,15 @@ jobs:
     name: Linux (all checks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@v1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: "1.89.0"
       # Installed last, so that it is the default toolchain and has clippy and rustfmt.
-      - uses: dtolnay/rust-toolchain@v1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           components: clippy, rustfmt
@@ -70,21 +71,70 @@ jobs:
           .venv-hooks/bin/python -m pip install --quiet dist-hooks/*.whl pytest numpy
           .venv-hooks/bin/python -m pytest -q tests -k panic
       - name: Audit and license check
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2
         with:
           tool: cargo-audit,cargo-deny
       - run: cargo audit
       - run: cargo deny check licenses advisories bans
 
+  node:
+    name: Node.js package (build and test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.89.0"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+      - name: Build and test the Node package
+        working-directory: node
+        run: |
+          npm ci
+          npm run build
+          npm test
+      - name: Node and browser wrappers are in sync
+        run: node scripts/sync-js.mjs --check
+
+  web:
+    name: Browser package (build and test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.89.0"
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+      # The browser tests import the Node build, so build it first. The version must match the wasm-bindgen crate in
+      # Cargo.lock (0.2.127), or the generated bindings will not load.
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2
+        with:
+          tool: wasm-bindgen@0.2.127
+      - name: Build the Node package (the browser tests import it)
+        working-directory: node
+        run: |
+          npm ci
+          npm run build
+      - name: Build and test the browser package
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          node --test test/*.mjs
+
   windows:
     name: Windows (tests and wheel)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@v1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
       - run: cargo test --locked --workspace

@@ -34,7 +34,7 @@ Baseline audited at commit 307ceab (version 0.2.0).
 
 ## Phase E: release
 - E1. Changelog, version decision (0.x or 1.0), release notes. Tag and publish only with explicit owner approval.
-- E2. PyPI trusted publisher is a repository setting the owner must configure.
+- E2. PyPI publishing uses trusted publishing (`release.yml`, `pypi` environment, gated by `PYPI_PUBLISH`). The PyPI registration and the environment reviewer are not visible from the repository.
 
 ## Scope decisions the owner must make
 1. Version number and whether V1 is a breaking 1.0.
