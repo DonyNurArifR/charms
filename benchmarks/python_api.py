@@ -31,9 +31,8 @@ import tempfile
 import time
 from pathlib import Path
 
-import numpy as np
-
 import charms
+import numpy as np
 from charms import VectorDB
 
 TENANTS = 10
@@ -95,7 +94,7 @@ def percentiles_ms(ns):
 
 def rss_bytes():
     try:
-        out = subprocess.run(["ps", "-o", "rss=", "-p", str(os.getpid())], capture_output=True, text=True).stdout
+        out = subprocess.run(["ps", "-o", "rss=", "-p", str(os.getpid())], capture_output=True, text=True, check=False).stdout
         return int(out.strip()) * 1024
     except (OSError, ValueError):
         return None
@@ -213,7 +212,7 @@ def insert_group(out, rows, dim, seed, only=None):
                 col.add(nxt, v, "doc", m)
                 took = time.perf_counter_ns() - t
             else:
-                recs = [dict(id=i, vector=x.tolist(), text="doc", metadata=metadata_of(i))
+                recs = [{"id": i, "vector": x.tolist(), "text": "doc", "metadata": metadata_of(i)}
                         for i, x in zip(range(nxt, end), vectors(seed, np.arange(nxt, end), dim))]
                 t = time.perf_counter_ns()
                 col.add_many(recs)
@@ -264,7 +263,7 @@ def build(name, rows, dim, seed):
     data = vectors(seed, np.arange(rows), dim)
     for start in range(0, rows, 1000):
         end = min(start + 1000, rows)
-        col.add_many([dict(id=i, vector=data[i].tolist(), text="doc", metadata=metadata_of(i))
+        col.add_many([{"id": i, "vector": data[i].tolist(), "text": "doc", "metadata": metadata_of(i)}
                       for i in range(start, end)])
     return root, db, col, data
 

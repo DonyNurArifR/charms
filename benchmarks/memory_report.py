@@ -21,7 +21,6 @@ Definitions (fixed here, and stated in the output):
 """
 
 import json
-import os
 import platform
 import statistics
 import subprocess
@@ -168,7 +167,7 @@ def rust_counter_section(root):
 
 
 def environment(root):
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False,
                             cwd=Path(__file__).resolve().parent.parent).stdout.strip()
     return {
         "commit": commit,
@@ -182,12 +181,12 @@ def environment(root):
 
 LIMITATIONS = [
     "macOS only. Peak RSS is libmalloc's view. Linux and Windows are not measured by these runs.",
-    "Freed large allocations can stay resident in libmalloc's 'Malloc Large (empty)' regions. Such memory is not live and "
-    "is not returned by malloc_zone_pressure_relief in these runs; this report does not classify it further.",
+    ("Freed large allocations can stay resident in libmalloc's 'Malloc Large (empty)' regions. Such memory is not live and "
+     "is not returned by malloc_zone_pressure_relief in these runs; this report does not classify it further."),
     "Counted Rust heap bytes are separate from OS memory and are not added to it.",
     "Python processes use the system allocator without counters, so only OS memory is reported for them.",
-    "The wrapper is the same for every process in this report. Results from other wrappers (caffeinate, earlier "
-    "runner) are not comparable with it and are not included here.",
+    ("The wrapper is the same for every process in this report. Results from other wrappers (caffeinate, earlier "
+     "runner) are not comparable with it and are not included here."),
     "Repetitions are few (3 to 5). The statistics are descriptive; they are not confidence intervals.",
 ]
 

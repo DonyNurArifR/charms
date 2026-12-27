@@ -62,7 +62,7 @@ jobs:
           .venv-test/bin/python -m pytest -q
           .venv-test/bin/python -m mypy.stubtest charms._charms --allowlist tests/stubtest_allowlist.txt
           .venv-test/bin/python -m mypy python/charms
-          .venv-test/bin/ruff check python tests
+          .venv-test/bin/ruff check python tests benchmarks
       # The panic hook exists only in builds with test-hooks, so this builds one and runs its test.
       - name: Panic guard (test-hooks build)
         run: |
