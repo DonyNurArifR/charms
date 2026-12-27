@@ -776,6 +776,8 @@ pub struct Collection {
 impl Core {
     /// Stages a group of adds under the lock, and finishes the batch it leaves: see `finish_batch`.
     fn stage_adds(&self, state: &mut WriteGuard<'_>, reqs: Vec<Arc<Request>>) -> AddStep {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::StageAdd);
         let mut batch = Batch::new(state.store.dim().is_none());
         for req in reqs {
             let Op::Add {
@@ -857,10 +859,16 @@ impl Core {
         batch: &mut Batch,
         records: &[Record],
     ) -> Result<(), StageError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::StageAdd);
         healthy(state).map_err(StageError::Request)?;
+        #[cfg(all(test, feature = "bench-heap"))]
+        let prep_site = crate::heap::enter(crate::heap::Site::Prepare);
         let (values, new_fields) = prepare_batch(state, records).map_err(StageError::Request)?;
         self.extend_schema(state, &new_fields)
             .map_err(StageError::Request)?;
+        #[cfg(all(test, feature = "bench-heap"))]
+        drop(prep_site);
         let refs: Vec<DocRef<'_>> = records
             .iter()
             .zip(values.iter())
@@ -880,10 +888,16 @@ impl Core {
             let e = CharmsError::PersistenceError("injected staging failure".into());
             return Err(StageError::Batch(poison(state, e)));
         }
+        #[cfg(all(test, feature = "bench-heap"))]
+        let doc_site = crate::heap::enter(crate::heap::Site::DocStage);
         let staged = state
             .timed(|s| s.docs.stage_puts(&refs))
             .map_err(|e| StageError::Batch(poison(state, e)))?;
         batch.staged.push(staged);
+        #[cfg(all(test, feature = "bench-heap"))]
+        drop(doc_site);
+        #[cfg(all(test, feature = "bench-heap"))]
+        let index_site = crate::heap::enter(crate::heap::Site::IndexStage);
         for record in records {
             batch.added.push(record.id);
             state
@@ -891,6 +905,8 @@ impl Core {
                 .add(&record.vector, record.id)
                 .map_err(StageError::Batch)?;
         }
+        #[cfg(all(test, feature = "bench-heap"))]
+        drop(index_site);
         Ok(())
     }
 
@@ -926,6 +942,8 @@ impl Core {
     /// so every member gets the error and may still be applied (docs/STORAGE.md). `durable` is the
     /// result of recording the lengths after the batch's sync; an error there also reaches every member.
     fn commit_batch(&self, state: &mut State, batch: Batch, durable: Result<(), CharmsError>) {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::Commit);
         for staged in batch.staged {
             state.docs.commit(staged);
             state.committed_len = state.docs.log_len();
@@ -975,6 +993,8 @@ impl Core {
 
     /// Syncs the vector index and the document log. Both must succeed.
     fn sync_both(&self, state: &mut WriteGuard<'_>) -> Result<(), CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::IndexSync);
         state.timed(|s| s.store.sync(self.index_path.as_deref()))?;
         state.docs.sync()?;
         state.unsynced = 0;
@@ -1035,6 +1055,8 @@ impl Core {
         state: &mut WriteGuard<'_>,
         ids: &[u64],
     ) -> Result<DeleteStep, CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::Delete);
         healthy(state)?;
         if ids.len() > 1 {
             let mut seen = HashSet::with_capacity(ids.len());
@@ -1080,6 +1102,8 @@ impl Core {
         state: &mut WriteGuard<'_>,
         (staged, synced): (Staged, Result<(), CharmsError>),
     ) -> (bool, Result<(), CharmsError>) {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::Delete);
         if let Err(e) = synced {
             return (false, Err(poison(state, e)));
         }
@@ -1193,6 +1217,8 @@ impl Core {
         state: &mut WriteGuard<'_>,
         built: Built,
     ) -> Result<Option<DocStore>, CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::CompactSwap);
         let Built {
             mut docs,
             tmp,
@@ -1488,6 +1514,8 @@ impl Core {
         state: &State,
         (query, top_k, filter): (&[f32], usize, Option<&Filter>),
     ) -> Result<(Vec<Hit>, usize), CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::Search);
         healthy(state)?;
         if state.store.dim().is_none() {
             return Ok((Vec::new(), 0));
@@ -1770,6 +1798,8 @@ impl Collection {
         text: &str,
         metadata: Vec<(String, MetaValue)>,
     ) -> Result<(), CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::StageAdd);
         check_id(id)?;
         let record = Record {
             id,
@@ -1792,6 +1822,8 @@ impl Collection {
     /// the batch and against stored documents. It is then written, synced and committed with the
     /// other writes in its group. Any failure in the group rolls back every batch in it.
     pub fn add_many(&self, records: &[Record]) -> Result<usize, CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::StageAdd);
         if records.is_empty() {
             return Ok(0);
         }
@@ -1804,12 +1836,16 @@ impl Collection {
     /// Deletes one document. The vector leaves the index and the index is synced before the delete
     /// is logged, so a deleted vector is gone from disk once `delete` returns (spec section 67).
     pub fn delete(&self, id: u64) -> Result<(), CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::Delete);
         self.submit(Op::Delete(vec![id])).map(|_| ())
     }
 
     /// Deletes many documents with one index sync and one log sync. Either all of them are
     /// deleted or none is: every id must exist and be unique, or nothing changes.
     pub fn delete_many(&self, ids: &[u64]) -> Result<usize, CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::Delete);
         if ids.is_empty() {
             return Ok(0);
         }
@@ -1972,6 +2008,8 @@ impl Collection {
     }
     /// Syncs the log through a handle taken under the lock. Test builds can inject a failure here.
     fn sync_log(&self, log: Option<&std::fs::File>) -> Result<(), CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::LogSync);
         #[cfg(test)]
         if self
             .fail_log_sync
@@ -2070,6 +2108,8 @@ impl Collection {
         top_k: usize,
         filter: Option<&Filter>,
     ) -> Result<(Vec<Hit>, usize), CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::Search);
         if top_k == 0 {
             return Err(CharmsError::InvalidArgument(
                 "top_k must be greater than 0".into(),
@@ -2344,6 +2384,8 @@ impl Collection {
         fields: Vec<(String, FieldKind)>,
         snapshot: u64,
     ) -> Result<(DocStore, u64), CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::CompactBuild);
         // A build that starts after the collection is closed does no work: `shutdown_compaction` waits for it.
         self.with_read((), |_, _, ()| ())?;
         self.core.compaction_point("build snapshot")?;
@@ -2368,6 +2410,8 @@ impl Collection {
 
     /// Takes the built structure and swaps it in, as a queued operation. Nothing is built if none is waiting.
     fn swap_queued(&self) -> Result<(), CharmsError> {
+        #[cfg(all(test, feature = "bench-heap"))]
+        let _site = crate::heap::enter(crate::heap::Site::CompactSwap);
         let built = self
             .compaction
             .lock()

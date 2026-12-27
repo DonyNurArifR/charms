@@ -3,6 +3,11 @@
 All notable changes to Charms. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [semantic versioning](https://semver.org/). Version 1.0.0 is the first stable release; 1.1.0 is the current release.
 
+## 1.8.1
+
+### Fixed
+- A corrupt document log is refused before the reader allocates for a frame. A frame whose length runs past the end of the file, or is above the 16 MiB payload limit, now fails with `RecoveryError` at open or during compaction. Before, the length was trusted and a large allocation could be requested first. Valid logs are unchanged.
+
 ## 1.8.0
 
 ### Added

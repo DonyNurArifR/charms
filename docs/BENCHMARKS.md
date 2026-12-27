@@ -3,6 +3,8 @@
 Reference machine: Apple arm64 laptop, macOS. Release build. Dimension 384, 4-bit TurboVec, top-10 results.
 Each search row is the p50 / p95 / p99 of 200 random queries. Each run uses a fresh database directory.
 
+**Status of these numbers.** They are from earlier runs on one Apple arm64 laptop. They were not re-measured in the stabilization run, and no number here changed in it. The benchmark scripts are described in `benchmarks/README.md`, with their limitations. Quote a number only with the machine and the date of the run.
+
 The sections below give the current measurements. The other examples are `filter_profile` (filter steps alone) and
 `compound_breakdown` (compound filter split into its steps). Reproduction commands are in each section.
 
@@ -474,6 +476,12 @@ the lock once every few seconds. The fix is writer-preference admission for the 
 release build, the same harness and 200,000 live documents, dimension 64, top_k 10, 5 s per run. "Before" is `ff1f825`,
 run from a worktree with the same harness. Reproduce with `READERS=1 WRITERS=1 BATCH=1000 cargo test --release -p
 charms-core bench_search_workload -- --ignored --nocapture`. Where a row has repeats, the value is the median of the runs.
+
+To see which code path holds the peak, add `--features bench-heap` to the command. The run then prints `peak by site`
+(live bytes per allocation site at the peak) and `live by site at stop`. Set `BENCH_BIG_ALLOC_MB=4` as well to print a
+backtrace for each single allocation of 4 MB or more, at most 40 of them. The sites cover the write path (`stage_add`,
+`prepare`, `doc_stage`, `index_stage`, `commit`, `log_sync`, `index_sync`), delete, search, and compaction. Sites apply
+only in test builds with `bench-heap`. Release builds are unchanged.
 Run-to-run spread on this machine is about 5 to 10% for throughput and up to 20% for reader throughput at low reader
 counts.
 
