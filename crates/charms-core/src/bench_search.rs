@@ -37,6 +37,15 @@ mod heap_probe {
     pub fn allocated_bytes() -> u64 {
         crate::heap::allocated_bytes()
     }
+    pub fn site_bytes_at_peak() -> Vec<(&'static str, isize)> {
+        crate::heap::site_bytes_at_peak()
+    }
+    pub fn site_bytes_now() -> Vec<(&'static str, isize)> {
+        crate::heap::site_bytes_now()
+    }
+    pub fn set_big_alloc_trace(bytes: Option<u64>) {
+        crate::heap::set_big_alloc_trace(bytes)
+    }
     pub const AVAILABLE: bool = true;
 }
 
@@ -55,6 +64,13 @@ mod heap_probe {
     pub fn allocated_bytes() -> u64 {
         0
     }
+    pub fn site_bytes_at_peak() -> Vec<(&'static str, isize)> {
+        Vec::new()
+    }
+    pub fn site_bytes_now() -> Vec<(&'static str, isize)> {
+        Vec::new()
+    }
+    pub fn set_big_alloc_trace(_bytes: Option<u64>) {}
     pub const AVAILABLE: bool = false;
 }
 
@@ -328,6 +344,12 @@ pub(crate) fn run(cfg: &Config) -> Report {
     let gate0 = col.gate_waits();
     let base = heap_now();
     reset_heap_peak();
+    if let Some(mb) = std::env::var("BENCH_BIG_ALLOC_MB")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        heap_probe::set_big_alloc_trace(Some(mb * 1_000_000));
+    }
     let allocs0 = heap_probe::allocations();
     let bytes0 = heap_probe::allocated_bytes();
     let wall0 = Instant::now();
@@ -335,6 +357,29 @@ pub(crate) fn run(cfg: &Config) -> Report {
     thread::sleep(Duration::from_secs_f64(cfg.secs));
     let peak = heap_peak();
     let heap_at_stop = heap_now();
+    if HEAP_AVAILABLE {
+        // Live bytes per attribution site at the peak, largest first, so the peak can be read by cause.
+        let mut sites = heap_probe::site_bytes_at_peak();
+        sites.sort_by_key(|(_, b)| std::cmp::Reverse(*b));
+        let line: Vec<String> = sites
+            .iter()
+            .filter(|(_, b)| *b != 0)
+            .map(|(n, b)| format!("{n}={:.1}MB", *b as f64 / 1e6))
+            .collect();
+        eprintln!(
+            "peak by site: {} (global peak {:.1}MB)",
+            line.join(" "),
+            peak as f64 / 1e6
+        );
+        let mut now = heap_probe::site_bytes_now();
+        now.sort_by_key(|(_, b)| std::cmp::Reverse(*b));
+        let line: Vec<String> = now
+            .iter()
+            .filter(|(_, b)| *b != 0)
+            .map(|(n, b)| format!("{n}={:.1}MB", *b as f64 / 1e6))
+            .collect();
+        eprintln!("live by site at stop: {}", line.join(" "));
+    }
     measuring.store(false, Ordering::Relaxed);
     stop.store(true, Ordering::Relaxed);
     let search_ns: Vec<u64> = reader_handles
@@ -497,6 +542,45 @@ fn print_report(cfg: &Config, r: &Report) {
             r.deleted_rows, r.compactions_swapped
         );
     }
+}
+
+/// Allocations are charged to the site current on their thread, and a free goes back to the site that allocated.
+/// `Catalog` is not tagged by any production code, so no other test changes its count.
+#[cfg(feature = "bench-heap")]
+#[test]
+fn heap_sites_attribute_allocations() {
+    use crate::heap::{self, Site};
+    heap::set_counting(true);
+    let site_now = |name: &str| {
+        heap::site_bytes_now()
+            .into_iter()
+            .find(|(n, _)| *n == name)
+            .map_or(0, |(_, b)| b)
+    };
+    let before = site_now("catalog");
+    let guard = heap::enter(Site::Catalog);
+    let mut v: Vec<u8> = Vec::with_capacity(4_000_000);
+    v.resize(4_000_000, 1);
+    drop(guard);
+    // Allocated under the site, so it is charged to `catalog` even after the guard has dropped.
+    assert!(
+        site_now("catalog") - before >= 4_000_000,
+        "allocation is charged to its site"
+    );
+    // Outside any site, the allocation is charged to `other`.
+    let other_before = site_now("other");
+    let outside: Vec<u8> = vec![7u8; 1_000_000];
+    assert!(
+        site_now("other") - other_before >= 1_000_000,
+        "unscoped allocation is charged to other"
+    );
+    drop(outside);
+    drop(v);
+    assert_eq!(
+        site_now("catalog"),
+        before,
+        "free returns the site to its start"
+    );
 }
 
 /// Checks that the counters balance: allocation, reallocation and release of known sizes return the total to its
