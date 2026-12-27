@@ -52,8 +52,22 @@ mod track {
     use std::os::raw::c_int;
     use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
+    // `backtrace` comes from libc on Unix. Other platforms (Windows MSVC) do not provide it, so there the helper records
+    // no frames and the example still builds.
+    #[cfg(unix)]
     unsafe extern "C" {
         fn backtrace(buffer: *mut *mut c_void, size: c_int) -> c_int;
+    }
+
+    #[cfg(unix)]
+    fn capture_frames(buf: &mut [*mut c_void], size: usize) -> c_int {
+        // SAFETY: the caller passes a buffer with room for `size` pointers.
+        unsafe { backtrace(buf.as_mut_ptr(), size as c_int) }
+    }
+
+    #[cfg(not(unix))]
+    fn capture_frames(_buf: &mut [*mut c_void], _size: usize) -> c_int {
+        0
     }
 
     /// Allocations at least this large are counted separately and logged.
@@ -97,9 +111,8 @@ mod track {
             LOG_ALLOC_EV[i].store(ev, Relaxed);
             LOG_FREE_EV[i].store(0, Relaxed);
             let mut buf = [std::ptr::null_mut::<c_void>(); FRAMES];
-            // SAFETY: `buf` has room for FRAMES pointers. The IN_HOOK guard stops the allocations that backtrace may make
-            // from being logged again.
-            let n = unsafe { backtrace(buf.as_mut_ptr(), FRAMES as c_int) };
+            // The IN_HOOK guard stops the allocations that the frame capture may make from being logged again.
+            let n = capture_frames(&mut buf, FRAMES);
             for (k, slot) in LOG_FRAMES[i].iter().enumerate() {
                 let addr = if (k as c_int) < n { buf[k] as usize } else { 0 };
                 slot.store(addr, Relaxed);
