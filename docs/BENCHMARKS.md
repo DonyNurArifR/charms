@@ -416,10 +416,13 @@ returned after the swap. Repeated compactions do not grow the heap at 500,000, a
 swap left 4 MB more. That rise was not attributed. It may be the vector index's retained capacity (`docs/STORAGE.md`),
 but that is not verified.
 
-A write-path spike is larger than the compaction transient, and it is not R3. With writers and readers running at the
-same time and no compaction, the peak rose by +121.6 MB at 200,000 documents, with the writer alone +34.8 MB, and readers
-alone +1.7 MB. The same probe at commit `a3c17ff` (before R3) gives the same figures. The spike is an existing transient
-in the concurrent write path. Its cause is not yet identified, and it is the larger memory issue for production use.
+A write-path spike was larger than the compaction transient, and it is not R3. With one writer and eight readers at
+the same time and no compaction, the peak heap rose by +121.6 MB at 200,000 documents in a 5 s window. The cause was
+unfiltered search: each search asked the index for `top_k` plus every pending row, so a large write batch made each
+concurrent search allocate for a large k. The fix is the over-fetch cap in `collection.rs` (`SEARCH_OVERFETCH_CAP`,
+squash commit 307ceab). Before and after, with the same probe and window: the writer and eight readers peaked at +122.8 MB
+over base at commits a3c17ff to 27535e5, and at +35.0 MB on current main. The probe was an uncommitted example and is not
+in this repository. Memory retained per document, and growth with window length, are still open (roadmap item 1d).
 
 ### Search under concurrent writes: bounded over-fetch (`bench_search_workload`)
 

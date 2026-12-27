@@ -39,11 +39,12 @@ not. Items marked done are verified in the code and the test suite; the tests ar
    reader no longer keeps a writer waiting for seconds. The trade-off is measured in docs/BENCHMARKS.md: a single reader's
    throughput falls with a continuous writer, and writer throughput falls 6 to 12% with eight to sixteen readers. Reducing
    the stage hold (which includes the index sync) is the next lever, and it is not started.
-1. **Concurrent write-path memory transient (next).** With writers and readers at once, the peak heap is 121.6 MB above
-   base at 200,000 documents, against 34.8 MB for the writer alone and 1.7 MB for readers alone. The same figure is at
-   commit `a3c17ff`, before R3, so this is not a compaction effect. It is larger than the compaction transient
-   (12.6 MB at 200,000). The first step is to attribute it: per-allocation-site counts during a writer-and-reader run.
-   `docs/BENCHMARKS.md`, "Memory of background compaction", has the measurements.
+1. **Concurrent write-path memory spike: closed.** With a writer and eight readers at once, the peak heap rose by
+   121.6 MB above base at 200,000 documents in a 5 s window (the figure in docs/BENCHMARKS.md, the paragraph on the write-path spike).
+   The cause was unfiltered search: it asked TurboVec for `top_k` plus every pending row, and TurboVec sizes its collectors
+   by k. Fixed on main by the over-fetch cap in `collection.rs` (`SEARCH_OVERFETCH_CAP` = 64, with a retry only when the
+   first pass lacks committed results; squash commit 307ceab, PR #20). Measured with the same probe: +122.8 MB before the
+   cap (commits a3c17ff to 27535e5), +35.0 MB on main.
 2. **Windows directory sync is not performed.** CI has a Windows job (`.github/workflows/ci.yml`, `windows`). It runs on
    pushes to `main` and on release tags, not on pull requests or branch pushes. Directory sync is not performed on Windows
    (`sync_parent`), so the Windows job does not check it.
@@ -56,6 +57,11 @@ not. Items marked done are verified in the code and the test suite; the tests ar
    about 5 ms of a four-writer group's exclusive time. Moving them out would gain less than the run-to-run noise
    (docs/CONCURRENCY.md, "Staging outside the state lock"). The index sync is most of the hold, and it needs a TurboVec change.
 
+1d. **Memory retained per document, and growth with window length (open).** Retained heap grows by about 140 to 200 bytes
+   per document written (dimension 64). A transient above that grows with the window: about 8 MB
+   over a 5 s window and about 25 MB over 20 s, against the same write rate. Reducing retained bytes per document would be a
+   design change; the transient is mostly `realloc` growth in the vector index and the document rows. Not started.
+   (docs/BENCHMARKS.md, the paragraph on the write-path spike.)
 1b. **Index sync holds the write lock.** About 3.9 ms per batch. TurboVec syncs from its in-memory state with `&mut self`,
    so this needs an engine change to move out (docs/CONCURRENCY.md, open item 3).
 1c. **Deletes write the catalog twice under the lock.** About 17 ms of a 24 ms delete. Exact refusal is kept by decision,
